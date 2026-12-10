@@ -1,0 +1,661 @@
+/* Premium Dual-Theme overrides for Ticketing Platform */
+
+:root {
+    --vz-primary: #6366f1 !important; /* Indigo */
+    --vz-primary-rgb: 99, 102, 241 !important;
+    --vz-secondary: #a855f7 !important; /* Purple */
+    --vz-secondary-rgb: 168, 85, 247 !important;
+    --vz-success: #10b981 !important; /* Emerald */
+    --vz-success-rgb: 16, 185, 129 !important;
+    --vz-info: #06b6d4 !important; /* Cyan */
+    --vz-info-rgb: 6, 182, 212 !important;
+    --vz-warning: #f59e0b !important; /* Amber */
+    --vz-warning-rgb: 245, 158, 11 !important;
+    --vz-danger: #ef4444 !important; /* Rose */
+    --vz-danger-rgb: 239, 68, 68 !important;
+    
+    --vz-font-sans-serif: 'Outfit', sans-serif !important;
+}
+
+/* ========================================================
+   LIGHT THEME STYLES (Default / data-bs-theme="light")
+   ======================================================== */
+html[data-bs-theme="light"], :root:not([data-bs-theme="dark"]) {
+    --platform-body-bg: radial-gradient(circle at top right, rgba(99, 102, 241, 0.03), transparent 500px),
+                        radial-gradient(circle at bottom left, rgba(168, 85, 247, 0.03), transparent 500px),
+                        #f8fafc !important;
+    --platform-card-bg: rgba(255, 255, 255, 0.75) !important;
+    --platform-card-border: rgba(99, 102, 241, 0.08) !important;
+    --platform-card-shadow: 0 4px 20px -2px rgba(99, 102, 241, 0.05) !important;
+    --platform-card-hover-shadow: 0 12px 30px -4px rgba(99, 102, 241, 0.12), 0 0 15px 1px rgba(99, 102, 241, 0.06) !important;
+    --platform-card-hover-border: rgba(99, 102, 241, 0.25) !important;
+    
+    --platform-sidebar-bg: rgba(255, 255, 255, 0.85) !important;
+    --platform-sidebar-border: rgba(0, 0, 0, 0.06) !important;
+    --platform-sidebar-link-color: #64748b !important;
+    --platform-sidebar-link-hover-bg: rgba(99, 102, 241, 0.05) !important;
+    
+    --platform-topbar-bg: rgba(255, 255, 255, 0.7) !important;
+    --platform-topbar-border: rgba(0, 0, 0, 0.06) !important;
+    
+    --platform-table-color: #334155 !important;
+    --platform-table-tr-bg: rgba(255, 255, 255, 0.6) !important;
+    --platform-table-tr-hover-bg: rgba(255, 255, 255, 0.9) !important;
+    --platform-table-th-bg: rgba(241, 245, 249, 0.7) !important;
+    --platform-table-th-color: #64748b !important;
+    --platform-table-border: rgba(0, 0, 0, 0.04) !important;
+    
+    --platform-modal-bg: rgba(255, 255, 255, 0.8) !important;
+    --platform-modal-border: rgba(99, 102, 241, 0.08) !important;
+    
+    --platform-input-bg: rgba(255, 255, 255, 0.8) !important;
+    --platform-input-border: rgba(0, 0, 0, 0.12) !important;
+    --platform-input-text: #1e293b !important;
+}
+
+/* ========================================================
+   DARK THEME STYLES (data-bs-theme="dark")
+   ======================================================== */
+html[data-bs-theme="dark"] {
+    --platform-body-bg: radial-gradient(circle at top right, rgba(99, 102, 241, 0.05), transparent 400px), 
+                        radial-gradient(circle at bottom left, rgba(168, 85, 247, 0.05), transparent 400px),
+                        #0f172a !important;
+    --platform-card-bg: rgba(30, 41, 59, 0.45) !important;
+    --platform-card-border: rgba(255, 255, 255, 0.08) !important;
+    --platform-card-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.25) !important;
+    --platform-card-hover-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.4), 0 0 15px 1px rgba(99, 102, 241, 0.15) !important;
+    --platform-card-hover-border: rgba(99, 102, 241, 0.3) !important;
+    
+    --platform-sidebar-bg: rgba(15, 23, 42, 0.8) !important;
+    --platform-sidebar-border: rgba(255, 255, 255, 0.06) !important;
+    --platform-sidebar-link-color: #94a3b8 !important;
+    --platform-sidebar-link-hover-bg: rgba(255, 255, 255, 0.05) !important;
+    
+    --platform-topbar-bg: rgba(15, 23, 42, 0.5) !important;
+    --platform-topbar-border: rgba(255, 255, 255, 0.06) !important;
+    
+    --platform-table-color: #cbd5e1 !important;
+    --platform-table-tr-bg: rgba(30, 41, 59, 0.25) !important;
+    --platform-table-tr-hover-bg: rgba(30, 41, 59, 0.5) !important;
+    --platform-table-th-bg: rgba(15, 23, 42, 0.4) !important;
+    --platform-table-th-color: #94a3b8 !important;
+    --platform-table-border: rgba(255, 255, 255, 0.04) !important;
+    
+    --platform-modal-bg: rgba(30, 41, 59, 0.7) !important;
+    --platform-modal-border: rgba(255, 255, 255, 0.1) !important;
+    
+    --platform-input-bg: rgba(15, 23, 42, 0.5) !important;
+    --platform-input-border: rgba(255, 255, 255, 0.1) !important;
+    --platform-input-text: #e2e8f0 !important;
+}
+
+/* ========================================================
+   GLOBAL COMPONENT OVERRIDES (Using Custom Variables)
+   ======================================================== */
+
+body {
+    background: var(--platform-body-bg) !important;
+    font-family: 'Outfit', sans-serif !important;
+    transition: background 0.3s ease, color 0.3s ease !important;
+}
+
+/* Cards */
+.card {
+    background: var(--platform-card-bg) !important;
+    backdrop-filter: blur(12px) saturate(120%);
+    -webkit-backdrop-filter: blur(12px) saturate(120%);
+    border: 1px solid var(--platform-card-border) !important;
+    box-shadow: var(--platform-card-shadow) !important;
+    transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    border-radius: 14px !important;
+    overflow: hidden;
+}
+
+.card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--platform-card-hover-shadow) !important;
+    border-color: var(--platform-card-hover-border) !important;
+}
+
+.card-header {
+    background: rgba(15, 23, 42, 0.05) !important;
+    border-bottom: 1px solid var(--platform-card-border) !important;
+}
+
+html[data-bs-theme="dark"] .card-header {
+    background: rgba(15, 23, 42, 0.3) !important;
+}
+
+/* Sidebar */
+.navbar-menu {
+    background: var(--platform-sidebar-bg) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-right: 1px solid var(--platform-sidebar-border) !important;
+    transition: background 0.3s ease !important;
+}
+
+.navbar-brand-box {
+    background: transparent !important;
+    border-bottom: 1px solid var(--platform-sidebar-border) !important;
+}
+
+.navbar-nav .nav-link {
+    transition: all 0.25s ease !important;
+    border-radius: 6px;
+    margin: 2px 12px !important;
+    padding: 10px 15px !important;
+    color: var(--platform-sidebar-link-color) !important;
+}
+
+.navbar-nav .nav-link:hover {
+    color: var(--vz-primary) !important;
+    background: var(--platform-sidebar-link-hover-bg) !important;
+    transform: translateX(4px);
+}
+
+html[data-bs-theme="dark"] .navbar-nav .nav-link:hover {
+    color: #fff !important;
+}
+
+.navbar-nav .nav-link.active, .navbar-nav .nav-link[aria-expanded="true"] {
+    color: #fff !important;
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary)) !important;
+    box-shadow: 0 4px 15px rgba(99, 102, 241, 0.35) !important;
+}
+
+.navbar-nav .nav-link i {
+    transition: transform 0.25s ease !important;
+}
+
+.navbar-nav .nav-link:hover i {
+    transform: scale(1.15);
+}
+
+/* Topbar */
+#page-topbar {
+    background: var(--platform-topbar-bg) !important;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--platform-topbar-border) !important;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.03) !important;
+    transition: background 0.3s ease !important;
+}
+
+html[data-bs-theme="dark"] #page-topbar {
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15) !important;
+}
+
+.header-item {
+    color: inherit !important;
+}
+
+/* Buttons */
+.btn-primary {
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary)) !important;
+    border: none !important;
+    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2) !important;
+    transition: all 0.25s ease !important;
+    color: #fff !important;
+}
+
+.btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(99, 102, 241, 0.35) !important;
+    opacity: 0.95;
+}
+
+.btn-success {
+    background: linear-gradient(135deg, #10b981, #059669) !important;
+    border: none !important;
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2) !important;
+    color: #fff !important;
+}
+
+.btn-success:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(16, 185, 129, 0.35) !important;
+}
+
+.btn-info {
+    background: linear-gradient(135deg, #06b6d4, #0891b2) !important;
+    border: none !important;
+    color: #fff !important;
+}
+
+.btn-danger {
+    background: linear-gradient(135deg, #ef4444, #dc2626) !important;
+    border: none !important;
+    color: #fff !important;
+}
+
+/* Tables */
+.table {
+    color: var(--platform-table-color) !important;
+    border-collapse: separate !important;
+    border-spacing: 0 6px !important;
+}
+
+.table thead th {
+    background: var(--platform-table-th-bg) !important;
+    color: var(--platform-table-th-color) !important;
+    font-weight: 600 !important;
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+    border: none !important;
+    padding: 12px 16px !important;
+}
+
+.table tbody tr {
+    background: var(--platform-table-tr-bg) !important;
+    transition: all 0.2s ease !important;
+}
+
+.table tbody tr:hover {
+    background: var(--platform-table-tr-hover-bg) !important;
+    transform: scale(1.005);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05) !important;
+}
+
+html[data-bs-theme="dark"] .table tbody tr:hover {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+}
+
+.table td {
+    padding: 14px 16px !important;
+    border-top: 1px solid var(--platform-table-border) !important;
+    border-bottom: 1px solid var(--platform-table-border) !important;
+    vertical-align: middle !important;
+}
+
+.table td:first-child {
+    border-left: 1px solid var(--platform-table-border) !important;
+    border-top-left-radius: 8px;
+    border-bottom-left-radius: 8px;
+}
+
+.table td:last-child {
+    border-right: 1px solid var(--platform-table-border) !important;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+/* ========================================================
+   MODALS & POPUP FORMS (Upgraded Glassmorphism)
+   ======================================================== */
+.modal-content {
+    background: var(--platform-modal-bg) !important;
+    backdrop-filter: blur(20px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+    border: 1px solid var(--platform-modal-border) !important;
+    box-shadow: 0 25px 50px -12px rgba(99, 102, 241, 0.1) !important;
+    border-radius: 18px !important;
+    transition: all 0.3s ease !important;
+}
+
+html[data-bs-theme="dark"] .modal-content {
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6) !important;
+}
+
+/* Blur effect behind open modals */
+.modal-backdrop.show {
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+    background-color: rgba(15, 23, 42, 0.45) !important;
+    opacity: 1 !important;
+}
+
+html[data-bs-theme="dark"] .modal-backdrop.show {
+    background-color: rgba(4, 9, 20, 0.7) !important;
+}
+
+.modal-header {
+    border-bottom: 1px solid var(--platform-modal-border) !important;
+    padding: 20px 24px !important;
+}
+
+.modal-header .modal-title {
+    font-size: 1.25rem !important;
+    font-weight: 700 !important;
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    letter-spacing: -0.02em;
+}
+
+.modal-header .btn-close {
+    margin: 0 !important;
+}
+
+.modal-footer {
+    border-top: 1px solid var(--platform-modal-border) !important;
+    padding: 16px 24px !important;
+}
+
+.modal-body {
+    padding: 24px !important;
+}
+
+/* Modern inputs inside modals */
+.modal-body .form-control, .modal-body .form-select {
+    padding: 11px 16px !important;
+    font-size: 0.9rem !important;
+    margin-bottom: 16px !important; /* Unified spacing */
+    border-radius: 10px !important;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+.modal-body .form-control:last-child, .modal-body .form-select:last-child {
+    margin-bottom: 0 !important;
+}
+
+.modal-body .form-control:focus, .modal-body .form-select:focus {
+    border-color: var(--vz-primary) !important;
+    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.18) !important;
+}
+
+/* Modal Close Button */
+.btn-close {
+    background-color: rgba(99, 102, 241, 0.1) !important;
+    border-radius: 50% !important;
+    padding: 8px !important;
+    transition: all 0.2s ease !important;
+}
+
+.btn-close:hover {
+    background-color: rgba(99, 102, 241, 0.2) !important;
+    transform: rotate(90deg);
+}
+
+/* Modal Action Buttons */
+.modal-footer .btn-success, .modal-footer button[type="submit"] {
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary)) !important;
+    border: none !important;
+    box-shadow: 0 4px 15px rgba(99, 102, 241, 0.25) !important;
+    padding: 10px 28px !important;
+    font-weight: 600 !important;
+    font-size: 0.9rem !important;
+    border-radius: 10px !important;
+    color: #fff !important;
+    transition: all 0.25s ease !important;
+}
+
+.modal-footer .btn-success:hover, .modal-footer button[type="submit"]:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(99, 102, 241, 0.45) !important;
+}
+
+.modal-footer .btn-success:active, .modal-footer button[type="submit"]:active {
+    transform: translateY(0);
+}
+
+/* ========================================================
+   CHAT SECTION (WhatsApp/Slack Enterprise Style)
+   ======================================================== */
+.chat-conversation-box {
+    background: var(--platform-body-bg) !important;
+    padding: 24px !important;
+    display: flex;
+    flex-direction: column;
+    gap: 20px !important;
+    border-bottom: 1px solid var(--platform-card-border) !important;
+}
+
+.chat-message-row {
+    margin-bottom: 20px !important;
+    display: flex;
+    width: 100%;
+}
+
+.chat-message-bubble {
+    max-width: 75%;
+    padding: 14px 20px !important;
+    border-radius: 14px !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03) !important;
+    position: relative;
+    font-size: 0.95rem;
+    line-height: 1.6;
+    transition: all 0.2s ease;
+}
+
+/* Sent message (Me) - Professional light-violet card with borders */
+.chat-message-sent {
+    background: rgba(99, 102, 241, 0.08) !important;
+    color: #1e1b4b !important;
+    border: 1px solid rgba(99, 102, 241, 0.25) !important;
+    border-bottom-right-radius: 3px !important;
+    margin-left: auto;
+}
+
+html[data-bs-theme="dark"] .chat-message-sent {
+    background: rgba(99, 102, 241, 0.15) !important;
+    color: #e0e7ff !important;
+    border: 1px solid rgba(99, 102, 241, 0.4) !important;
+}
+
+/* Received message (Other) - Slate-bordered card */
+.chat-message-received {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #e2e8f0 !important;
+    border-bottom-left-radius: 3px !important;
+    margin-right: auto;
+}
+
+html[data-bs-theme="dark"] .chat-message-received {
+    background: rgba(30, 41, 59, 0.45) !important;
+    color: #cbd5e1 !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.chat-message-sender {
+    font-weight: 800;
+    font-size: 0.82rem;
+    margin-bottom: 6px;
+    letter-spacing: 0.2px;
+}
+
+/* Color codes for sender names to distinguish roles */
+.chat-message-sent .chat-message-sender {
+    color: #4f46e5 !important;
+}
+html[data-bs-theme="dark"] .chat-message-sent .chat-message-sender {
+    color: #818cf8 !important;
+}
+
+.chat-message-received .chat-message-sender {
+    color: #2563eb !important;
+}
+html[data-bs-theme="dark"] .chat-message-received .chat-message-sender {
+    color: #60a5fa !important;
+}
+
+.chat-message-text {
+    margin: 6px 0;
+    word-break: break-word;
+    white-space: pre-wrap;
+    font-weight: 400;
+}
+
+.chat-message-time {
+    font-size: 0.72rem;
+    text-align: right;
+    margin-top: 8px;
+    color: #64748b !important;
+    font-weight: 500;
+}
+
+html[data-bs-theme="dark"] .chat-message-time {
+    color: #94a3b8 !important;
+}
+
+/* Upgraded Textarea Message Box in Chat Footer */
+.chat-input-footer {
+    background: var(--platform-card-bg) !important;
+    border-top: 1px solid var(--platform-card-border) !important;
+    padding: 18px 24px !important;
+}
+
+.chat-input-footer textarea.form-control {
+    border-radius: 16px !important;
+    padding: 12px 20px !important;
+    background-color: var(--platform-body-bg) !important;
+    resize: none !important;
+    font-size: 0.92rem;
+    line-height: 1.4;
+    transition: all 0.25s ease !important;
+}
+
+.chat-input-footer .btn-send {
+    border-radius: 50% !important;
+    width: 46px;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 !important;
+    margin-left: 12px !important;
+    align-self: flex-end; /* Align to bottom of input area */
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary)) !important;
+    border: none !important;
+    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.25) !important;
+    flex-shrink: 0;
+}
+
+.chat-input-footer .btn-send:hover {
+    transform: scale(1.05);
+    box-shadow: 0 6px 16px rgba(99, 102, 241, 0.4) !important;
+}
+
+/* Preloader */
+#preloader {
+    background-color: #0f172a !important;
+}
+
+html[data-bs-theme="light"] #preloader {
+    background-color: #f8fafc !important;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 9999px;
+}
+
+html[data-bs-theme="dark"] ::-webkit-scrollbar-thumb {
+    background: #334155;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+html[data-bs-theme="dark"] ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+}
+
+/* ========================================================
+   PREMIUM DARK THEME OVERRIDES & CLEANUPS
+   ======================================================== */
+html[data-bs-theme="dark"] {
+    color: #cbd5e1 !important;
+}
+
+html[data-bs-theme="dark"] h1,
+html[data-bs-theme="dark"] h2,
+html[data-bs-theme="dark"] h3,
+html[data-bs-theme="dark"] h4,
+html[data-bs-theme="dark"] h5,
+html[data-bs-theme="dark"] h6,
+html[data-bs-theme="dark"] .card-title,
+html[data-bs-theme="dark"] .text-dark,
+html[data-bs-theme="dark"] .table-responsive,
+html[data-bs-theme="dark"] .text-reset {
+    color: #f8fafc !important;
+}
+
+html[data-bs-theme="dark"] .text-muted {
+    color: #94a3b8 !important;
+}
+
+#layout-wrapper, .main-content, .page-content {
+    background: transparent !important;
+}
+
+html[data-bs-theme="dark"] .navbar-menu {
+    background: rgba(15, 23, 42, 0.95) !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.05) !important;
+}
+
+html[data-bs-theme="dark"] .navbar-nav .nav-link {
+    color: #94a3b8 !important;
+}
+
+html[data-bs-theme="dark"] .navbar-nav .nav-link:hover {
+    color: #ffffff !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+}
+
+html[data-bs-theme="dark"] .navbar-nav .nav-link.active {
+    color: #ffffff !important;
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary)) !important;
+}
+
+html[data-bs-theme="dark"] .dropdown-menu {
+    background-color: #1e293b !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5) !important;
+}
+
+html[data-bs-theme="dark"] .dropdown-item {
+    color: #cbd5e1 !important;
+}
+
+html[data-bs-theme="dark"] .dropdown-item:hover {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+    color: #ffffff !important;
+}
+
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_length,
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_filter,
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_info,
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_processing,
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_paginate {
+    color: #cbd5e1 !important;
+}
+
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_paginate .paginate_button {
+    color: #cbd5e1 !important;
+}
+
+html[data-bs-theme="dark"] .dataTables_wrapper .dataTables_paginate .paginate_button.current {
+    background: linear-gradient(135deg, var(--vz-primary), var(--vz-secondary)) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+}
+
+html[data-bs-theme="dark"] .form-select,
+html[data-bs-theme="dark"] .form-control {
+    background-color: #0f172a !important;
+    border-color: rgba(255, 255, 255, 0.1) !important;
+    color: #cbd5e1 !important;
+}
+
+html[data-bs-theme="dark"] .modal-content {
+    background-color: #1e293b !important;
+    border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html[data-bs-theme="dark"] .card-body .table-responsive table tbody tr td b {
+    color: #f8fafc !important;
+}

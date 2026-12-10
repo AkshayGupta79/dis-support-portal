@@ -1,0 +1,279 @@
+<?php
+include('config.php');
+
+if(isset($_POST['register'])) {
+    $fname = trim($_POST['fname']);
+    $lname = trim($_POST['lname']);
+    $email = trim($_POST['email']);
+    $raw_mobile = trim($_POST['mobile']);
+    $mobile = sanitize_and_validate_mobile($raw_mobile);
+    $date = date('Y-m-d H:i');
+
+    if(!$mobile) {
+        die("<script>alert('Invalid mobile number format. Please enter a valid number.');window.location.href='register.php';</script>");
+    }
+
+    // Email validation
+    if(!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        die("<script>alert('Invalid email format');window.location.href='register.php';</script>");
+    }
+
+    // Check if user already exists
+    $stmt = $con->prepare("SELECT * FROM user WHERE email = ?");
+    $stmt->bind_param("s", $email);
+    $stmt->execute();
+    $result = $stmt->get_result();
+
+    if($result->num_rows > 0) {
+        echo "<script>alert('Email already registered');window.location.href='register.php';</script>";
+        exit;
+    }
+
+    // Generate random password
+    function generatePassword($length = 8) {
+        $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()';
+        $password = '';
+        for($i=0; $i<$length; $i++){
+            $password .= $chars[rand(0, strlen($chars)-1)];
+        }
+        return $password;
+    }
+
+    $password = generatePassword(10); // 10-character random password
+
+    // Insert new user WITH hashing password
+    $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
+    $stmt = $con->prepare("INSERT INTO user (fname, lname, email, mobile, password, date, status) VALUES (?, ?, ?, ?, ?, ?, 1)");
+    $stmt->bind_param("ssssss", $fname, $lname, $email, $mobile, $hashed_pwd, $date);
+
+    if($stmt->execute()) {
+        $new_user_id = (int)$con->insert_id;
+        if ($new_user_id > 0 && function_exists('ensure_entity_arn')) {
+            $full_name = trim($fname . ' ' . $lname);
+            ensure_entity_arn($con, 'user', $new_user_id, ['name' => $full_name]);
+        }
+
+        // Send HTML email with password
+        $subject = "Your Account Details - Alfwa";
+
+        $message = '
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Account Details</title>
+        <style>
+            body {
+                font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+                background-color: #f0f2f5;
+                color: #333333;
+                margin: 0;
+                padding: 0;
+            }
+            .email-wrapper {
+                width: 100%;
+                padding: 20px 0;
+                background-color: #f0f2f5;
+            }
+            .email-container {
+                max-width: 600px;
+                margin: 0 auto;
+                background-color: #ffffff;
+                border-radius: 10px;
+                overflow: hidden;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+                border-top: 5px solid #0d6efd;
+            }
+            .email-header {
+                text-align: center;
+                padding: 30px 20px 10px 20px;
+                background-color: #ffffff;
+            }
+            .email-header img {
+                max-height: 80px;
+            }
+            .email-body {
+                padding: 30px 20px;
+                line-height: 1.6;
+                color: #51545E;
+            }
+            .email-body h2 {
+                color: #0d6efd;
+                font-size: 26px;
+                margin: 0 0 15px 0;
+            }
+            .email-body p {
+                margin: 10px 0;
+                font-size: 16px;
+            }
+            .credentials {
+                background-color: #e7f1ff;
+                padding: 20px;
+                margin: 20px 0;
+                border-radius: 8px;
+                text-align: center;
+                font-weight: 600;
+                font-size: 16px;
+                color: #0d6efd;
+            }
+            .btn {
+                display: inline-block;
+                background-color: #0d6efd;
+                color: #ffffff !important;
+                padding: 12px 25px;
+                border-radius: 6px;
+                text-decoration: none;
+                font-weight: bold;
+                font-size: 16px;
+                margin-top: 15px;
+            }
+            .footer {
+                text-align: center;
+                padding: 20px;
+                font-size: 13px;
+                color: #999999;
+            }
+            @media screen and (max-width: 620px) {
+                .email-body h2 { font-size: 22px; }
+                .email-body p, .credentials { font-size: 15px; }
+                .btn { font-size: 15px; padding: 10px 20px; }
+            }
+        </style>
+        </head>
+        <body>
+        <div class="email-wrapper">
+            <div class="email-container">
+                <div class="email-header">
+                    <img src="https://bhartiyacoders.com/WEBSITE/YASH/alfwa/User_ahu2681bxwyfv63/img/logo1.png" alt="WEBNAME Logo">
+                </div>
+                <div class="email-body">
+                    <h2>Welcome to WEBNAME!</h2>
+                    <p>Hi ' . htmlspecialchars($fname) . ' ' . htmlspecialchars($lname) . ',</p>
+                    <p>Your account has been successfully created. Here are your login details:</p>
+                    <div class="credentials">
+                        Email: ' . htmlspecialchars($email) . '<br>
+                        Password: ' . htmlspecialchars($password) . '
+                    </div>
+                    <p>For security reasons, please log in and change your password immediately.</p>
+                    <p style="text-align:center;">
+                        <a href="https://bhartiyacoders.com/WEBSITE/YASH/alfwa/User_ahu2681bxwyfv63/login.php" class="btn">Login Now</a>
+                    </p>
+                </div>
+                <div class="footer">
+                    &copy; ' . date('Y') . ' WEBNAME. All rights reserved.
+                </div>
+            </div>
+        </div>
+        </body>
+        </html>
+        ';
+
+        $from = 'info@disjaipur.com';
+        $to = $email;
+        $header = "From:".$from." \r\n";
+        $header .= "MIME-Version: 1.0\r\n";
+        $header .= "Content-type: text/html\r\n";
+        $mail_status = mail($to, $subject, $message, $header);
+        if($mail_status){
+            echo "<script>alert('Registration Successful. Password has been sent to your email.');window.location.href='login.php';</script>";
+        } else {
+            echo "<script>alert('Registration Successful, but email sending failed.');window.location.href='login.php';</script>";
+        }
+
+    } else {
+        echo "<script>alert('Registration Failed');window.location.href='register.php';</script>";
+    }
+}
+?>
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <title>WEBNAME | Register</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <script src="assets/js/layout.js"></script>
+    <link href="assets/css/bootstrap.min.css" rel="stylesheet" type="text/css" />
+    <link href="assets/css/icons.min.css" rel="stylesheet" type="text/css" />
+    <link href="assets/css/app.min.css" rel="stylesheet" type="text/css" />
+    <link href="assets/css/custom.min.css" rel="stylesheet" type="text/css" />
+</head>
+
+<body>
+<div class="auth-page-wrapper pt-5">
+    <div class="auth-one-bg-position auth-one-bg" id="auth-particles">
+        <div class="bg-overlay"></div>
+        <div class="shape">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 120">
+                <path d="M 0,36 C 144,53.6 432,123.2 720,124 C 1008,124.8 1296,56.8 1440,40L1440 140L0 140z"></path>
+            </svg>
+        </div>
+    </div>
+
+    <div class="auth-page-content">
+        <div class="container">
+            <div class="row justify-content-center">
+                <div class="col-md-8 col-lg-6 col-xl-5">
+                    <div class="card mt-4 card-bg-fill">
+                        <div class="card-body p-4">
+                            <div class="text-center mt-2">
+                                <img src="img/logo.png" style="height: 76px;">
+                                <h5 class="text-primary mt-3">Create Account</h5>
+                            </div>
+                            <div class="p-2 mt-4">
+                                <form action="" method="POST">
+                                    <div class="mb-3">
+                                        <label class="form-label">First Name</label>
+                                        <input type="text" name="fname" required class="form-control" placeholder="Enter First Name">
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label">Last Name</label>
+                                        <input type="text" name="lname" required class="form-control" placeholder="Enter Last Name">
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label">Email</label>
+                                        <input type="email" name="email" required class="form-control" placeholder="Enter Email">
+                                    </div>
+                                     <div class="mb-3">
+                                         <label class="form-label">Mobile</label>
+                                         <div class="input-group">
+                                             <input type="tel" name="mobile" required class="form-control" placeholder="Enter Mobile" data-contact-picker="true" autocomplete="tel">
+                                             <button type="button" class="btn btn-primary btn-contact-picker" title="Select from Phone Contacts">
+                                                 <i class="ri-contacts-book-2-line me-1"></i> Contacts
+                                             </button>
+                                         </div>
+                                     </div>
+
+                                    <div class="mt-4">
+                                        <button class="btn btn-success w-100" type="submit" name="register">Register Now</button>
+                                    </div>
+
+                                    <div class="mt-3 text-center">
+                                        <p class="text-muted">Already have an account? <a href="login.php" class="text-primary">Login</a></p>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer class="footer mt-5">
+            <div class="container text-center">
+                <p class="text-muted mb-0">&copy; <script>document.write(new Date().getFullYear())</script> WEBNAME</p>
+            </div>
+        </footer>
+    </div>
+</div>
+
+<script src="assets/libs/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="assets/libs/simplebar/simplebar.min.js"></script>
+<script src="assets/libs/node-waves/waves.min.js"></script>
+<script src="assets/libs/feather-icons/feather.min.js"></script>
+<script src="../assets/js/contact-picker.js"></script>
+</body>
+</html>
