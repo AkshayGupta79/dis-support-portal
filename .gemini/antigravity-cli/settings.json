@@ -1,0 +1,8 @@
+{
+  "effort": "medium",
+  "toolPermission": "always-proceed",
+  "trustedWorkspaces": [
+    "/opt/lampp/htdocs/dis-support",
+    "/home/akshay"
+  ]
+}

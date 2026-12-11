@@ -55,7 +55,7 @@ if ($is_localhost) {
     $db_host = "127.0.0.1";
     $db_user = "ticketing";
     $db_pass = "Membership_ds@123";
-    $db_name = "disdec26";
+    $db_name = "dissupport";
 
     @mysqli_report(MYSQLI_REPORT_OFF);
     $con = @mysqli_connect($db_host, $db_user, $db_pass, $db_name);
