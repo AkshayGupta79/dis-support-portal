@@ -6,7 +6,8 @@
   - *Architectural / multi-module changes*: Draft a brief `implementation_plan.md` and get approval before coding.
   - *Atomic fixes / direct requests*: Fix surgically and verify live immediately.
 - **Verify First**: When the user flags a concern ("what if?"), inspect live code before answering—never guess.
-- **Output**: Short bullets + `file://` links to changed lines. Never re-print unchanged code.
+- **Output**: Short bullets + file:// links to changed lines. Never re-print unchanged code.
+- **No Inline Backticks in Chat**: Avoid markdown inline code backticks in chat replies (use plain text or clickable links instead) so the terminal UI does not render white highlights on words.
 
 ## 2. Security, Connectivity & Zero-Vulnerability Rules
 - **Database & Connectivity**:

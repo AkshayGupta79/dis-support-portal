@@ -184,10 +184,15 @@ while ($row = mysqli_fetch_assoc($products_query)) {
                                                     </div>
                                                 </td>
                                                 <td class="text-center">
-                                                    <button class="btn btn-sm btn-soft-primary px-3 py-1 fw-medium" style="border-radius: 6px;" 
-                                                            onclick="viewProductDetails(<?php echo htmlspecialchars(json_encode($row), ENT_QUOTES, 'UTF-8'); ?>)">
-                                                        <i class="ri-eye-line me-1 align-middle"></i> View Details
-                                                    </button>
+                                                    <div class="d-flex justify-content-center gap-1 flex-wrap">
+                                                        <button class="btn btn-sm btn-soft-primary px-2 py-1 fw-medium" style="border-radius: 6px;" 
+                                                                onclick="viewProductDetails(<?php echo htmlspecialchars(json_encode($row), ENT_QUOTES, 'UTF-8'); ?>)">
+                                                            <i class="ri-eye-line me-1 align-middle"></i> View
+                                                        </button>
+                                                        <a href="ticket_add.php?product_id=<?php echo (int)$row['sno']; ?>" class="btn btn-sm btn-primary px-2 py-1 fw-medium" style="border-radius: 6px;">
+                                                            <i class="ri-question-answer-line me-1 align-middle"></i> Request Quote
+                                                        </a>
+                                                    </div>
                                                 </td>
                                             </tr>
                                         <?php endforeach; ?>

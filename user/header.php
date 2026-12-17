@@ -24,6 +24,17 @@ if(strpos($full_url, '%3Cscript%3E') !== false)
 ob_start();
 include('config.php');
 session_start();
+if (!function_exists('user_csrf_token')) {
+    function user_csrf_token(): string {
+        if (empty($_SESSION['user_csrf_token'])) {
+            $_SESSION['user_csrf_token'] = bin2hex(random_bytes(32));
+        }
+        return $_SESSION['user_csrf_token'];
+    }
+    function user_verify_csrf(?string $token): bool {
+        return !empty($_SESSION['user_csrf_token']) && is_string($token) && hash_equals($_SESSION['user_csrf_token'], $token);
+    }
+}
 unset($_SESSION['order_id']);
 if(isset($_SESSION['userits_ecom_b']))
 {
@@ -405,6 +416,12 @@ if ($url_file_name == 'ticket_request.php') {
                                 <i class="ri-shopping-bag-3-line"></i> <span data-key="t-products" style="font-family: 'Outfit', sans-serif !important;">Products</span>
                             </a>
                         </li> <!-- end Products Menu -->
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="devices.php">
+                                <i class="ri-macbook-line"></i> <span data-key="t-devices" style="font-family: 'Outfit', sans-serif !important;">My Devices</span>
+                            </a>
+                        </li>
                         
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="#sidebarAuthGENZ" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarAuthGENZ">
@@ -422,7 +439,7 @@ if ($url_file_name == 'ticket_request.php') {
                                         </a>
                                     </li>
                                     <li class="nav-item">
-                                        <a href="ticket" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Complete
+                                        <a href="ticket.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Complete
                                         </a>
                                     </li>
                                 </ul>

@@ -316,6 +316,47 @@ if(isset($_POST['send_msg']))
 <!-- SIDE PANEL -->
 <div class="col-md-4">
 
+    <?php
+    $u_diag_stmt = $con->prepare("SELECT d.*, m.fname AS diag_fname, m.lname AS diag_lname FROM diagnosis d LEFT JOIN manager m ON d.diagnosed_by = m.sno WHERE d.ticket_id = ? ORDER BY d.id DESC LIMIT 1");
+    $u_diag_stmt->bind_param("s", $ticket_id);
+    $u_diag_stmt->execute();
+    $u_latest_diag = $u_diag_stmt->get_result()->fetch_assoc();
+    $u_diag_stmt->close();
+    $u_diag_photos = [];
+    if ($u_latest_diag) {
+        $u_dp_stmt = $con->prepare("SELECT * FROM diagnosis_photo WHERE diagnosis_id = ? ORDER BY id ASC");
+        $u_did_int = (int)$u_latest_diag['id'];
+        $u_dp_stmt->bind_param("i", $u_did_int);
+        $u_dp_stmt->execute();
+        $u_diag_photos = $u_dp_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $u_dp_stmt->close();
+    }
+    ?>
+    <?php if (!empty($u_latest_diag)): ?>
+    <div class="card border-info mb-3">
+        <div class="card-header bg-info-subtle py-2 d-flex justify-content-between align-items-center">
+            <h6 class="mb-0 fs-13 text-info fw-semibold"><i class="ri-stethoscope-line me-1"></i> Engineer Diagnosis</h6>
+            <span class="badge bg-info text-white"><?php echo htmlspecialchars(ucfirst((string)$u_latest_diag['status']), ENT_QUOTES, 'UTF-8'); ?></span>
+        </div>
+        <div class="card-body">
+            <p class="mb-2 fs-13"><strong>Findings:</strong> <?php echo nl2br(htmlspecialchars((string)$u_latest_diag['diagnosis_notes'], ENT_QUOTES, 'UTF-8')); ?></p>
+            <?php if (!empty($u_latest_diag['parts_required']) && !empty($u_latest_diag['parts_description'])): ?>
+                <p class="mb-2 fs-13"><strong>Parts:</strong> <?php echo htmlspecialchars((string)$u_latest_diag['parts_description'], ENT_QUOTES, 'UTF-8'); ?></p>
+            <?php endif; ?>
+            <?php if (!empty($u_diag_photos)): ?>
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <?php foreach ($u_diag_photos as $dp): ?>
+                        <?php $dp_url = '../img/diagnosis/' . urlencode((string)$dp['file_name']); ?>
+                        <a href="<?php echo $dp_url; ?>" target="_blank" rel="noopener noreferrer">
+                            <img src="<?php echo $dp_url; ?>" class="rounded border" style="width:56px;height:56px;object-fit:cover;" alt="Evidence">
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- CSAT RATING CARD (IF TICKET IS RESOLVED/CLOSED) -->
     <?php if($current_ticket['status'] == 2) { ?>
     <div class="card border-primary">

@@ -163,9 +163,10 @@ $total_tickets = $student2 + $student22 + $student222;
                                     <tbody>
                                         <?php
                                         $recent_tickets_q = $con->prepare("
-                                            SELECT t.*, m.fname, m.lname 
+                                            SELECT t.*, m.fname, m.lname, ct.name AS call_type_name
                                             FROM ticket t
                                             LEFT JOIN manager m ON t.assigned_id = m.sno
+                                            LEFT JOIN call_type ct ON t.call_type_id = ct.id
                                             WHERE t.user_id = ? AND t.status != '2'
                                             ORDER BY t.sno DESC LIMIT 5
                                         ");
@@ -175,17 +176,30 @@ $total_tickets = $student2 + $student22 + $student222;
 
                                         if ($recent_tickets->num_rows > 0) {
                                             while($row = $recent_tickets->fetch_assoc()) {
-                                                $status = $row['status'];
-                                                if($status == '0') {
+                                                $status = (int)$row['status'];
+                                                $ct_id = (int)($row['call_type_id'] ?? 1);
+                                                $stage_pct = 18;
+                                                $stage_label = 'Logged';
+                                                if ($status === 2 || $ct_id === 8) { $stage_pct = 100; $stage_label = 'Completed'; }
+                                                elseif ($ct_id === 7 || $ct_id === 5) { $stage_pct = 82; $stage_label = 'In Repair'; }
+                                                elseif ($ct_id === 6) { $stage_pct = 66; $stage_label = 'Quotation'; }
+                                                elseif (!empty($row['diagnosed_at'])) { $stage_pct = 50; $stage_label = 'Diagnosed'; }
+                                                elseif ((int)($row['assigned_id'] ?? 0) > 0) { $stage_pct = 34; $stage_label = 'Assigned'; }
+
+                                                if($status === 0) {
                                                     $status_badge = '<span class="badge bg-danger-subtle text-danger">Pending Assignment</span>';
                                                 } else {
-                                                    $status_badge = '<span class="badge bg-warning-subtle text-warning">Assigned & Active</span>';
+                                                    $status_badge = '<span class="badge bg-warning-subtle text-warning">Assigned &amp; Active</span>';
                                                 }
                                                 $manager_name = !empty($row['fname']) ? htmlspecialchars($row['fname'] . ' ' . $row['lname']) : '<span class="text-muted italic">Unassigned</span>';
                                         ?>
                                         <tr style="border-bottom: 1px solid var(--platform-table-border);">
                                             <td>
                                                 <span class="fw-semibold text-primary"><?php echo htmlspecialchars($row['ticket_id']); ?></span>
+                                                <div class="progress mt-1" style="height: 5px; width: 130px;" title="Stage: <?php echo htmlspecialchars($stage_label); ?>">
+                                                    <div class="progress-bar bg-primary" role="progressbar" style="width: <?php echo $stage_pct; ?>%;"></div>
+                                                </div>
+                                                <small class="text-muted fs-11">Stage: <?php echo htmlspecialchars($stage_label); ?></small>
                                             </td>
                                             <td>
                                                 <span class="text-muted fs-12"><?php echo htmlspecialchars($row['date']); ?></span>
@@ -219,9 +233,25 @@ $total_tickets = $student2 + $student22 + $student222;
                     </div>
                 </div>
 
-                <!-- Right Column: Profile Summary -->
+                <!-- Right Column: AMC Plan & Profile Summary -->
                 <div class="col-xl-4 mb-4">
-                    <div class="card h-100" style="background: var(--platform-card-bg); border: 1px solid var(--platform-card-border); box-shadow: var(--platform-card-shadow); border-radius: 12px;">
+                    <div class="card mb-3" style="background: var(--platform-card-bg); border: 1px solid var(--platform-card-border); box-shadow: var(--platform-card-shadow); border-radius: 12px;">
+                        <div class="card-body p-3 d-flex align-items-center justify-content-between">
+                            <div>
+                                <p class="text-uppercase fw-semibold text-muted mb-1 fs-11">Service / AMC Plan</p>
+                                <?php $is_amc_active = !empty($u_amc) && strcasecmp(trim($u_amc), 'Non-AMC') !== 0 && $u_amc !== '0'; ?>
+                                <h6 class="mb-0 fw-bold <?php echo $is_amc_active ? 'text-success' : 'text-secondary'; ?>">
+                                    <?php echo htmlspecialchars(!empty($u_amc) ? $u_amc : 'Non-AMC (Standard)', ENT_QUOTES, 'UTF-8'); ?>
+                                </h6>
+                                <small class="text-muted fs-11"><?php echo $is_amc_active ? 'Priority SLA (12h FRT / 24h Res)' : 'Standard SLA (24h FRT / 48h Res)'; ?></small>
+                            </div>
+                            <span class="badge <?php echo $is_amc_active ? 'bg-success-subtle text-success' : 'bg-light text-muted'; ?> px-3 py-2">
+                                <?php echo $is_amc_active ? 'Active AMC' : 'Standard'; ?>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="card" style="background: var(--platform-card-bg); border: 1px solid var(--platform-card-border); box-shadow: var(--platform-card-shadow); border-radius: 12px;">
                         <div class="card-header align-items-center d-flex border-bottom-0 pb-0 pt-4 px-4" style="background:transparent;">
                             <h5 class="card-title mb-0 fw-bold text-dark">Profile Summary</h5>
                         </div>

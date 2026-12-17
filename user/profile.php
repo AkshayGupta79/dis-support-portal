@@ -13,10 +13,9 @@ if(isset($_POST['save'])) {
     if (!$mobile) {
         die("<script>alert('Invalid mobile number format. Please enter a valid number.');window.location.href='$url_file_name';</script>");
     }
-    $company_name = trim($_POST['company_name']);
-    $company_address = trim($_POST['company_address']);
-    $amc = trim($_POST['amc']);
-    $other = trim($_POST['other']);
+    $company_name = trim($_POST['company_name'] ?? '');
+    $company_address = trim($_POST['company_address'] ?? '');
+    $other = trim($_POST['other'] ?? '');
 
     // Handle image upload if exists
     if(isset($_FILES['profile_image']) && $_FILES['profile_image']['name'] != '') {
@@ -30,14 +29,14 @@ if(isset($_POST['save'])) {
         $stmt->execute();
     }
 
-    // Update other user details
+    // Update other user details (AMC is Admin/Manager controlled — never client-editable)
     if (!empty($password)) {
         $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, amc=?, other=?, fname=?, lname=?, password=?, mobile=? WHERE `sno` = ?");
-        $stmt->bind_param("sssssssssi", $address, $company_name, $company_address, $amc, $other, $fname, $lname, $hashed_pwd, $mobile, $u_user_id);
+        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, other=?, fname=?, lname=?, password=?, mobile=? WHERE `sno` = ?");
+        $stmt->bind_param("ssssssssi", $address, $company_name, $company_address, $other, $fname, $lname, $hashed_pwd, $mobile, $u_user_id);
     } else {
-        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, amc=?, other=?, fname=?, lname=?, mobile=? WHERE `sno` = ?");
-        $stmt->bind_param("ssssssssi", $address, $company_name, $company_address, $amc, $other, $fname, $lname, $mobile, $u_user_id);
+        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, other=?, fname=?, lname=?, mobile=? WHERE `sno` = ?");
+        $stmt->bind_param("sssssssi", $address, $company_name, $company_address, $other, $fname, $lname, $mobile, $u_user_id);
     }
     $run = $stmt->execute();
 
@@ -193,33 +192,12 @@ if(isset($_POST['save'])) {
                                                     <input type="hidden" name="company_address" value="">
                                                     <?php } ?>
                                                     
-                                                    <!-- AMC -->
+                                                    <!-- AMC (Read-Only, Admin/Manager Controlled) -->
                                                     <div class="col-lg-6">
                                                         <div>
-                                                            <label class="form-label">AMC Type*</label>
-                                                    
-                                                            <select class="form-control"
-                                                            name="amc"
-                                                            required>
-                                                    
-                                                                <option value="">Select AMC Type</option>
-                                                    
-                                                                <option value="AMC"
-                                                                <?php if($u_amc=='AMC'){ echo 'selected'; } ?>>
-                                                                    AMC
-                                                                </option>
-                                                    
-                                                                <option value="Yearly AMC"
-                                                                <?php if($u_amc=='Yearly AMC'){ echo 'selected'; } ?>>
-                                                                    Yearly AMC
-                                                                </option>
-                                                    
-                                                                <option value="Non-AMC"
-                                                                <?php if($u_amc=='Non-AMC'){ echo 'selected'; } ?>>
-                                                                    Non-AMC
-                                                                </option>
-                                                    
-                                                            </select>
+                                                            <label class="form-label">AMC / Service Plan</label>
+                                                            <input type="text" class="form-control bg-light" value="<?php echo htmlspecialchars(!empty($u_amc) ? $u_amc : 'Non-AMC', ENT_QUOTES, 'UTF-8'); ?>" readonly>
+                                                            <small class="text-muted">Managed by Support / Admin</small>
                                                         </div>
                                                     </div>
                                                     
