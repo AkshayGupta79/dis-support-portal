@@ -1,11 +1,17 @@
 <?php
 include('config.php');
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
 
 if(isset($_POST['register'])) {
     $fname = trim($_POST['fname']);
     $lname = trim($_POST['lname']);
     $email = trim($_POST['email']);
     $raw_mobile = trim($_POST['mobile']);
+    $address = trim((string)($_POST['address'] ?? ''));
+    $reference_name = trim((string)($_POST['reference_name'] ?? ''));
+    $kyc_doc_type = in_array($_POST['kyc_doc_type'] ?? '', ['PAN Card', 'Aadhaar'], true) ? $_POST['kyc_doc_type'] : '';
+    $kyc_doc_number = trim((string)($_POST['kyc_doc_number'] ?? ''));
     $mobile = sanitize_and_validate_mobile($raw_mobile);
     $date = date('Y-m-d H:i');
 
@@ -41,10 +47,24 @@ if(isset($_POST['register'])) {
 
     $password = generatePassword(10); // 10-character random password
 
-    // Insert new user WITH hashing password
+    $kyc_doc_file = null;
+    if (!empty($_FILES['kyc_doc_file']['name']) && is_uploaded_file($_FILES['kyc_doc_file']['tmp_name'])) {
+        $ext = strtolower(pathinfo($_FILES['kyc_doc_file']['name'], PATHINFO_EXTENSION));
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $mime = $finfo ? finfo_file($finfo, $_FILES['kyc_doc_file']['tmp_name']) : '';
+        if ($finfo) finfo_close($finfo);
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true) && in_array($mime, ['image/jpeg', 'image/png', 'application/pdf'], true) && $_FILES['kyc_doc_file']['size'] <= 5242880) {
+            $kyc_doc_file = 'kyc_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            move_uploaded_file($_FILES['kyc_doc_file']['tmp_name'], __DIR__ . '/../img/' . $kyc_doc_file);
+        } else {
+            die("<script>alert('Invalid KYC file. Allowed: JPG, PNG, PDF up to 5MB.');window.location.href='register.php';</script>");
+        }
+    }
+
+    // Insert new Direct User WITH hashed password + Reference + Location + KYC
     $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-    $stmt = $con->prepare("INSERT INTO user (fname, lname, email, mobile, password, date, status) VALUES (?, ?, ?, ?, ?, ?, 1)");
-    $stmt->bind_param("ssssss", $fname, $lname, $email, $mobile, $hashed_pwd, $date);
+    $stmt = $con->prepare("INSERT INTO user (type, fname, lname, email, mobile, address, reference_name, kyc_doc_type, kyc_doc_number, kyc_doc_file, password, date, status) VALUES ('direct_user', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)");
+    $stmt->bind_param("sssssssssss", $fname, $lname, $email, $mobile, $address, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file, $hashed_pwd, $date);
 
     if($stmt->execute()) {
         $new_user_id = (int)$con->insert_id;
@@ -52,6 +72,7 @@ if(isset($_POST['register'])) {
             $full_name = trim($fname . ' ' . $lname);
             ensure_entity_arn($con, 'user', $new_user_id, ['name' => $full_name]);
         }
+        log_activity($con, 'User', $new_user_id, 'user_registered', 'user', $new_user_id, null, ['email' => $email, 'reference_name' => $reference_name, 'kyc_doc_type' => $kyc_doc_type]);
 
         // Send HTML email with password
         $subject = "Your Account Details - Alfwa";
@@ -224,7 +245,7 @@ if(isset($_POST['register'])) {
                                 <h5 class="text-primary mt-3">Create Account</h5>
                             </div>
                             <div class="p-2 mt-4">
-                                <form action="" method="POST">
+                                <form action="" method="POST" enctype="multipart/form-data">
                                     <div class="mb-3">
                                         <label class="form-label">First Name</label>
                                         <input type="text" name="fname" required class="form-control" placeholder="Enter First Name">
@@ -237,6 +258,32 @@ if(isset($_POST['register'])) {
                                         <label class="form-label">Email</label>
                                         <input type="email" name="email" required class="form-control" placeholder="Enter Email">
                                     </div>
+                                     <div class="mb-3">
+                                         <label class="form-label">Location / Address</label>
+                                         <input type="text" name="address" required class="form-control" placeholder="Enter City / Address">
+                                     </div>
+                                     <div class="mb-3">
+                                         <label class="form-label">Reference Name (Optional)</label>
+                                         <input type="text" name="reference_name" class="form-control" placeholder="Referred by...">
+                                     </div>
+                                     <div class="row g-2 mb-3">
+                                         <div class="col-5">
+                                             <label class="form-label">KYC ID Type</label>
+                                             <select name="kyc_doc_type" class="form-select">
+                                                 <option value="">-- Optional --</option>
+                                                 <option value="PAN Card">PAN Card</option>
+                                                 <option value="Aadhaar">Aadhaar</option>
+                                             </select>
+                                         </div>
+                                         <div class="col-7">
+                                             <label class="form-label">ID Number</label>
+                                             <input type="text" name="kyc_doc_number" class="form-control" placeholder="PAN / Aadhaar No.">
+                                         </div>
+                                     </div>
+                                     <div class="mb-3">
+                                         <label class="form-label">Upload KYC Document (JPG/PNG/PDF)</label>
+                                         <input type="file" name="kyc_doc_file" class="form-control" accept=".jpg,.jpeg,.png,.pdf">
+                                     </div>
                                      <div class="mb-3">
                                          <label class="form-label">Mobile</label>
                                          <div class="input-group">

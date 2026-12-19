@@ -70,9 +70,15 @@ if ($is_localhost) {
 } else {
     // HOSTINGER SHARED SERVER CREDENTIALS
     $db_host = "localhost";
-    $db_user = "u323851671_disuser";
-    $db_pass = 'w^Q34+;H0!';
-    $db_name = "u323851671_disticket";
+    if (stripos($host_only, 'support.disjaipur.com') !== false) {
+        $db_user = "u323851671_disjaipur";
+        $db_pass = 'Dis@Code2024';
+        $db_name = "u323851671_disupdate";
+    } else {
+        $db_user = "u323851671_disuser";
+        $db_pass = 'w^Q34+;H0!';
+        $db_name = "u323851671_disticket";
+    }
 
     $con = @mysqli_connect($db_host, $db_user, $db_pass, $db_name);
 }

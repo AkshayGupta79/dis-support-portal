@@ -1,4 +1,5 @@
-<?php include('header.php'); 
+<?php include('header.php');
+require_perm('tickets', 'view'); 
 
 $ticket_id = mysqli_real_escape_string($con,$_GET['ticket_id']);
 

@@ -165,6 +165,8 @@ if ($url_file_name == 'ticket_request.php') {
     </script>
     <meta charset="utf-8" />
     <title><?php echo $ttname; ?> |Dashboard</title>
+    <link rel="icon" type="image/png" href="../img/logo.png">
+    <link rel="apple-touch-icon" href="../img/logo.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta content="<?php echo $ttname; ?> |Dashboard" name="<?php echo $ttname; ?>" />
     <meta content="<?php echo $ttname; ?>" name="<?php echo $ttname; ?>" />
@@ -230,6 +232,15 @@ if ($url_file_name == 'ticket_request.php') {
                                 <span></span>
                             </span>
                         </button>
+                    </div>
+
+                    <!-- Center Logged-In User Identifier -->
+                    <?php $user_display_name = trim(($u_fname ?? '') . ' ' . ($u_lname ?? '')); ?>
+                    <div class="d-flex align-items-center justify-content-center mx-auto px-2">
+                        <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill fs-13 fw-semibold text-truncate" style="max-width: 260px;" title="Logged in as <?php echo htmlspecialchars($user_display_name, ENT_QUOTES, 'UTF-8'); ?>">
+                            <i class="ri-user-line me-1 align-middle"></i>
+                            <span class="d-none d-sm-inline">User: </span><?php echo htmlspecialchars($user_display_name, ENT_QUOTES, 'UTF-8'); ?>
+                        </span>
                     </div>
 
                     <div class="d-flex align-items-center">
@@ -416,6 +427,24 @@ if ($url_file_name == 'ticket_request.php') {
                                 <i class="ri-shopping-bag-3-line"></i> <span data-key="t-products" style="font-family: 'Outfit', sans-serif !important;">Products</span>
                             </a>
                         </li> <!-- end Products Menu -->
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="cart.php">
+                                <i class="ri-shopping-cart-2-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Shopping Cart</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="orders.php">
+                                <i class="ri-file-list-3-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">My Orders</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="amc_plans.php">
+                                <i class="ri-vip-crown-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">AMC Plans</span>
+                            </a>
+                        </li>
 
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="devices.php">

@@ -1,5 +1,6 @@
 <?php 
 include('header.php');
+require_perm('products', 'view');
 
 // IMAGE COMPRESSION AND RESIZING UTILITY
 function compress_and_resize_image($source_path, $target_path, $max_width = 800, $max_height = 800, $quality = 75) {
@@ -116,6 +117,7 @@ function upload_product_image($file_array, $target_dir = '../img/') {
 // INSERT / UPDATE PRODUCT
 if (isset($_POST['save_product'])) {
     $sno = trim($_POST['sno']);
+    require_perm('products', empty($sno) ? 'create' : 'edit');
     $name = mysqli_real_escape_string($con, trim($_POST['name']));
     $price = mysqli_real_escape_string($con, trim($_POST['price']));
     $detail = mysqli_real_escape_string($con, trim($_POST['detail']));
@@ -168,6 +170,7 @@ if (isset($_POST['save_product'])) {
 
 // TOGGLE AVAILABILITY QUICK ACTION
 if (isset($_GET['toggle_id'])) {
+    require_perm('products', 'edit');
     $toggle_id = intval($_GET['toggle_id']);
     $curr_q = mysqli_query($con, "SELECT `availability` FROM `product` WHERE `sno`='$toggle_id'");
     if ($curr_row = mysqli_fetch_assoc($curr_q)) {
@@ -180,6 +183,7 @@ if (isset($_GET['toggle_id'])) {
 
 // DELETE PRODUCT
 if (isset($_GET['did'])) {
+    require_perm('products', 'delete');
     $did = intval($_GET['did']);
     $old_q = mysqli_query($con, "SELECT `image` FROM `product` WHERE `sno`='$did'");
     if ($old_row = mysqli_fetch_assoc($old_q)) {

@@ -157,6 +157,8 @@ if ($url_file_name == 'ticket_request.php') {
     </script>
     <meta charset="utf-8" />
     <title><?php echo $ttname; ?> |Dashboard</title>
+    <link rel="icon" type="image/png" href="../img/logo.png">
+    <link rel="apple-touch-icon" href="../img/logo.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta content="<?php echo $ttname; ?> |Dashboard" name="<?php echo $ttname; ?>" />
     <meta content="<?php echo $ttname; ?>" name="<?php echo $ttname; ?>" />
@@ -222,6 +224,14 @@ if ($url_file_name == 'ticket_request.php') {
                                 <span></span>
                             </span>
                         </button>
+                    </div>
+
+                    <!-- Center Logged-In Vendor Identifier -->
+                    <div class="d-flex align-items-center justify-content-center mx-auto px-2">
+                        <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill fs-13 fw-semibold text-truncate" style="max-width: 260px;" title="Logged in as <?php echo htmlspecialchars((string)($u_name ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                            <i class="ri-store-3-line me-1 align-middle"></i>
+                            <span class="d-none d-sm-inline">Vendor: </span><?php echo htmlspecialchars((string)($u_name ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+                        </span>
                     </div>
 
                     <div class="d-flex align-items-center">
@@ -404,26 +414,21 @@ if ($url_file_name == 'ticket_request.php') {
                         </li> <!-- end Dashboard Menu -->
                         
                         <li class="nav-item">
-                            <a class="nav-link menu-link" href="#sidebarAuthGENZ" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarAuthGENZ">
-                                <i class="ri-ticket-2-line"></i> <span data-key="t-authentication" style="font-family: 'Outfit', sans-serif !important;"> Manage Tickets</span>
+                            <a class="nav-link menu-link" href="order_request.php">
+                                <i class="ri-tools-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Vendor Tickets &amp; Requests</span>
                             </a>
-                            <div class="collapse menu-dropdown" id="sidebarAuthGENZ">
-                                <ul class="nav nav-sm flex-column">
-                                    
-                                    <li class="nav-item">
-                                        <a href="ticket_add.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Add
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a href="ticket_request.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Request
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a href="ticket" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Complete
-                                        </a>
-                                    </li>
-                                </ul>
-                            </div>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="notifications.php">
+                                <i class="ri-notification-3-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Notifications</span>
+                            </a>
+                        </li>
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="profile.php">
+                                <i class="ri-user-settings-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Profile</span>
+                            </a>
                         </li>
                         
                         <li class="menu-title"><i class="ri-more-fill"></i> <span data-key="t-components">Others</span></li>

@@ -2,4 +2,6 @@
 sessions/
 !sessions/.gitkeep
 **/assets/js/pages/leaflet-map.init.js
+application/
+
 

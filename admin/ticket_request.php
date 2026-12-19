@@ -19,6 +19,7 @@ while ($t = mysqli_fetch_assoc($cat)) {
     $t_id = $t['ticket_id'];
     $tickets[$t_id] = $t;
     $tickets[$t_id]['logs'] = [];
+    $tickets[$t_id]['pending_queries'] = 0;
 }
 
 if (count($tickets) > 0) {
@@ -26,6 +27,15 @@ if (count($tickets) > 0) {
     $ticket_ids_str = "'" . implode("','", array_map(function($val) use ($con) {
         return mysqli_real_escape_string($con, $val);
     }, array_keys($tickets))) . "'";
+
+    $tq_cnt_q = @mysqli_query($con, "SELECT ticket_id, COUNT(*) AS cnt FROM `ticket_queries` WHERE ticket_id IN ($ticket_ids_str) AND status IN ('pending_quote','pending_payment','paid') GROUP BY ticket_id");
+    if ($tq_cnt_q) {
+        while ($tqc = mysqli_fetch_assoc($tq_cnt_q)) {
+            if (isset($tickets[$tqc['ticket_id']])) {
+                $tickets[$tqc['ticket_id']]['pending_queries'] = (int)$tqc['cnt'];
+            }
+        }
+    }
     
     $logs_q = mysqli_query($con, "
         SELECT th.*, 
@@ -161,7 +171,15 @@ if(isset($_GET['did']))
     </td>
     
     <td><?php echo $i++; ?></td>
-    <td><strong><?php echo htmlspecialchars($row['ticket_id']); ?></strong></td>
+    <td>
+        <strong><?php echo htmlspecialchars($row['ticket_id']); ?></strong>
+        <?php if (!empty($row['charge_verified'])): ?>
+            <br><span class="badge bg-success-subtle text-success fs-11">Charge Verified</span>
+        <?php endif; ?>
+        <?php if (!empty($row['pending_queries'])): ?>
+            <br><span class="badge bg-warning-subtle text-warning fs-11"><?php echo (int)$row['pending_queries']; ?> Pending Query</span>
+        <?php endif; ?>
+    </td>
     <td>
         <?php if (!empty($row['owner_fname'])) { ?>
             <strong><?php echo htmlspecialchars($row['owner_fname'] . ' ' . $row['owner_lname']); ?></strong>

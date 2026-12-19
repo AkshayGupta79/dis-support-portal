@@ -90,6 +90,71 @@ if(isset($_POST['submit_csat_feedback']))
     exit;
 }
 
+// PAY TICKET SUB-QUERY ONLINE
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_ticket_query'])) {
+    if (!user_verify_csrf($_POST['csrf_token'] ?? '')) {
+        die("<script>alert('Invalid security token.');window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>");
+    }
+    require_once __DIR__ . '/../includes/activity_helper.php';
+    require_once __DIR__ . '/../includes/whatsapp_helper.php';
+    core_ensure_schema($con);
+
+    $qid = (int)($_POST['query_id'] ?? 0);
+    if ($qid > 0) {
+        $qst = $con->prepare("SELECT * FROM `ticket_queries` WHERE id = ? AND ticket_id = ? AND status = 'pending_payment' LIMIT 1");
+        $qst->bind_param("is", $qid, $ticket_id);
+        $qst->execute();
+        $qrow = $qst->get_result()->fetch_assoc();
+        $qst->close();
+
+        if ($qrow) {
+            $amt = (float)$qrow['amount'];
+            $txn_id = 'QRY-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(3)));
+            mysqli_begin_transaction($con);
+            try {
+                $upd = $con->prepare("UPDATE `ticket_queries` SET status='paid' WHERE id=?");
+                $upd->bind_param("i", $qid);
+                $upd->execute();
+                $upd->close();
+
+                $pt = $con->prepare("INSERT INTO `payment_transactions` (reference_type, reference_id, user_id, gateway, gateway_txn_id, amount, status) VALUES ('ticket_query', ?, ?, 'online', ?, ?, 'success')");
+                $ref = (string)$qid;
+                $pt->bind_param("sisd", $ref, $u_user_id, $txn_id, $amt);
+                $pt->execute();
+                $pt->close();
+
+                $hmsg = "Client paid ₹" . number_format($amt, 2) . " online for sub-query ({$qrow['query_type']}). Ref: {$txn_id}. Awaiting Back-Office verification.";
+                $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('User', ?, ?, ?, NOW())");
+                $hs->bind_param("iss", $u_user_id, $ticket_id, $hmsg);
+                $hs->execute();
+                $hs->close();
+
+                mysqli_commit($con);
+                log_activity($con, 'User', $u_user_id, 'ticket_query_paid', 'ticket_queries', $qid, null, ['ticket_id' => $ticket_id, 'amount' => $amt, 'txn_id' => $txn_id]);
+                if (!empty($u_mobile)) {
+                    send_whatsapp_notification($con, $u_mobile, "DIS-Ticket: Payment of Rs.{$amt} received for ticket {$ticket_id} (Ref: {$txn_id}).", 'query_paid');
+                }
+            } catch (Throwable $e) {
+                mysqli_rollback($con);
+            }
+        }
+    }
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// FETCH TICKET SUB-QUERIES
+require_once __DIR__ . '/../includes/core_schema_helper.php';
+core_ensure_schema($con);
+$u_ticket_queries = [];
+$utq_st = $con->prepare("SELECT * FROM `ticket_queries` WHERE ticket_id = ? ORDER BY id DESC");
+if ($utq_st) {
+    $utq_st->bind_param("s", $ticket_id);
+    $utq_st->execute();
+    $u_ticket_queries = $utq_st->get_result()->fetch_all(MYSQLI_ASSOC);
+    $utq_st->close();
+}
+
 // FETCH CHAT
 $chat = mysqli_query($con,"
 SELECT th.*, 
@@ -116,6 +181,8 @@ if(isset($_POST['close_chat'])) {
     $close_mgr_id = $tick_close['assigned_id'];
 
     mysqli_query($con,"UPDATE ticket SET status='2', call_type_id='8', closed_at=NOW() WHERE ticket_id='$ticket_id'");
+    require_once __DIR__ . '/../includes/core_schema_helper.php';
+    amc_deduct_call_on_close($con, (int)$u_user_id, $ticket_id);
 
     // Notify assigned manager
     if ($close_mgr_id > 0) {
@@ -209,6 +276,21 @@ if(isset($_POST['send_msg']))
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
                 <h5 class="mb-0">Ticket Chat (<?php echo $ticket_id; ?>)</h5>
+                <?php
+                $t_stat_label = 'New';
+                $t_stat_cls = 'bg-secondary';
+                $tr_s = $current_ticket['triage_status'] ?? 'pending_accept';
+                if ((int)($current_ticket['status'] ?? 0) === 2) {
+                    $t_stat_label = 'Completed'; $t_stat_cls = 'bg-success';
+                } elseif ($tr_s === 'field_visit') {
+                    $t_stat_label = 'Field Visit'; $t_stat_cls = 'bg-warning text-dark';
+                } elseif ($tr_s === 'accepted') {
+                    $t_stat_label = 'Active'; $t_stat_cls = 'bg-primary';
+                } elseif ((int)($current_ticket['assigned_id'] ?? 0) > 0) {
+                    $t_stat_label = 'Pending'; $t_stat_cls = 'bg-info';
+                }
+                ?>
+                <span class="badge <?php echo $t_stat_cls; ?> fs-12 px-2 py-1"><?php echo $t_stat_label; ?></span>
                 <?php if(!empty($current_ticket['call_type_name'])) { ?>
                     <span class="badge fs-12 px-2 py-1" style="background-color: <?php echo htmlspecialchars($current_ticket['call_type_color'] ?? '#0d6efd'); ?>; color: #fff;">
                         <i class="<?php echo htmlspecialchars($current_ticket['call_type_icon'] ?? 'ri-phone-line'); ?> me-1"></i><?php echo htmlspecialchars($current_ticket['call_type_name']); ?>
@@ -353,6 +435,41 @@ if(isset($_POST['send_msg']))
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <!-- TICKET SUB-QUERIES & ONLINE PAYMENTS -->
+    <?php if (!empty($u_ticket_queries)): ?>
+    <div class="card border-warning mb-3">
+        <div class="card-header bg-warning-subtle py-2">
+            <h6 class="mb-0 fs-13 text-dark fw-semibold"><i class="ri-bill-line me-1"></i> Ticket Sub-Queries &amp; Charges</h6>
+        </div>
+        <div class="card-body">
+            <?php foreach ($u_ticket_queries as $tq):
+                $q_lbl = strtoupper(str_replace('_', ' ', (string)$tq['query_type']));
+                $q_st = (string)$tq['status'];
+            ?>
+                <div class="border rounded p-2 mb-2 fs-12">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong><?php echo htmlspecialchars($q_lbl, ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <span class="badge <?php echo in_array($q_st, ['verified', 'courtesy_verified', 'paid'], true) ? 'bg-success' : 'bg-warning text-dark'; ?>">
+                            <?php echo htmlspecialchars($q_st, ENT_QUOTES, 'UTF-8'); ?>
+                        </span>
+                    </div>
+                    <div class="mt-1">Amount: <strong>₹<?php echo number_format((float)$tq['amount'], 2); ?></strong></div>
+                    <?php if (!empty($tq['notes'])): ?>
+                        <div class="text-muted fs-11 mt-1"><?php echo htmlspecialchars($tq['notes'], ENT_QUOTES, 'UTF-8'); ?></div>
+                    <?php endif; ?>
+                    <?php if ($q_st === 'pending_payment' && (float)$tq['amount'] > 0): ?>
+                        <form method="POST" class="mt-2" onsubmit="return confirm('Proceed to pay ₹<?php echo number_format((float)$tq['amount'], 2); ?> online?');">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(user_csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="query_id" value="<?php echo (int)$tq['id']; ?>">
+                            <button type="submit" name="pay_ticket_query" class="btn btn-sm btn-success w-100"><i class="ri-secure-payment-line me-1"></i> Pay ₹<?php echo number_format((float)$tq['amount'], 2); ?> Online</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; ?>
         </div>
     </div>
     <?php endif; ?>

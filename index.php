@@ -61,7 +61,9 @@ if ($prod_query) {
     <title><?php echo $company_name; ?> | Enterprise Hardware Support & Field Service Desk</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Next-generation automated enterprise hardware ticketing, on-site diagnostics, and SLA-guaranteed support management.">
-    <link rel="shortcut icon" href="img/favicon.ico">
+    <link rel="icon" type="image/png" href="img/logo.png">
+    <link rel="apple-touch-icon" href="img/logo.png">
+    <meta property="og:image" content="https://support.disjaipur.com/img/logo.png">
 
     <!-- Stylesheets -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -537,9 +539,12 @@ if ($prod_query) {
                                     </div>
                                     <div class="pt-3 border-top d-flex justify-content-between align-items-center">
                                         <small class="text-muted"><i class="ri-shield-check-line text-primary me-1"></i> AMC Eligible</small>
-                                        <a href="user/login.php" class="text-primary fw-bold fs-13 text-decoration-none">
-                                            Book Service <i class="ri-arrow-right-line"></i>
-                                        </a>
+                                        <div class="d-flex gap-2">
+                                            <a href="user/cart.php?add=<?php echo (int)$srv['sno']; ?>" class="btn btn-sm btn-success py-1 px-2 fs-12">Buy Now</a>
+                                            <a href="user/login.php" class="text-primary fw-bold fs-13 text-decoration-none d-inline-flex align-items-center">
+                                                Book Service <i class="ri-arrow-right-line ms-1"></i>
+                                            </a>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

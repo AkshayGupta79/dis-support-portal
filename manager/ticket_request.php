@@ -1,4 +1,6 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_perm('tickets', 'view');
+?>
 
 <?php
 // FETCH tickets + manager name based on filter type
@@ -100,6 +102,8 @@ if(isset($_POST['save_problem']))
 // ASSIGN / REASSIGN (via modal with message)
 if(isset($_POST['assign_ticket']))
 {
+    verify_csrf();
+    require_perm('tickets', 'edit');
     $user_type = 'Manager';
     $user_id   = $u_user_id;
     $ticket_id = mysqli_real_escape_string($con,$_POST['assign_ticket_id']);
@@ -177,17 +181,27 @@ if(isset($_POST['assign_ticket']))
 // DELETE
 if(isset($_GET['did']))
 {
-    $did = mysqli_real_escape_string($con,$_GET['did']);
-    mysqli_query($con,"DELETE FROM ticket WHERE sno='$did'");
+    require_perm('tickets', 'delete');
+    $did = (int)$_GET['did'];
+    $del_stmt = $con->prepare("DELETE FROM ticket WHERE sno=?");
+    $del_stmt->bind_param("i", $did);
+    $del_stmt->execute();
+    $del_stmt->close();
     echo "<script>window.location.href='$url_file_name';</script>";
+    exit;
 }
 
 // DELETE PROBLEM
 if(isset($_GET['delete_problem']))
 {
-    $id = mysqli_real_escape_string($con,$_GET['delete_problem']);
-    mysqli_query($con,"DELETE FROM ticket_problem WHERE sno='$id'");
+    require_perm('tickets', 'delete');
+    $id = (int)$_GET['delete_problem'];
+    $del_p = $con->prepare("DELETE FROM ticket_problem WHERE sno=?");
+    $del_p->bind_param("i", $id);
+    $del_p->execute();
+    $del_p->close();
     echo "<script>window.location.href='$url_file_name';</script>";
+    exit;
 }
 ?>
 
@@ -259,15 +273,21 @@ foreach($tickets as $ticket_id => $row)
     <a class="btn btn-sm btn-warning" href="ticket_history.php?ticket_id=<?php echo urlencode($row["ticket_id"]); ?>">
     Chat & History
     </a>
+    <?php if (has_perm('tickets', 'edit')) { ?>
     <br>
     <a class="btn btn-sm btn-info" href="javascript:void(0);"
     onclick='openAssignModal(<?php echo json_encode($row["ticket_id"]); ?>, <?php echo json_encode($assigned_id); ?>, <?php echo json_encode($assigned_id == 0 ? "Unassigned" : ($assigned_id == -1 ? "Admin" : $row["fname"]." ".$row["lname"])); ?>)'>
     <i class="ri-user-add-line"></i> Assign Ticket
     </a>
+    <?php } ?>
 </td>
 
 <td><?php echo $i++; ?></td>
-<td><strong><?php echo htmlspecialchars($row['ticket_id']); ?></strong></td>
+<td>
+    <strong><?php echo htmlspecialchars($row['ticket_id']); ?></strong>
+    <?php $tr_st = $row['triage_status'] ?? 'pending_accept'; ?>
+    <br><span class="badge bg-info-subtle text-info fs-11"><?php echo htmlspecialchars($tr_st, ENT_QUOTES, 'UTF-8'); ?></span>
+</td>
 <td>
     <strong><?php echo htmlspecialchars($row['u_fname'] . ' ' . $row['u_lname']); ?></strong>
     <?php if (!empty($row['u_company_name'])) { ?>
@@ -445,9 +465,11 @@ else
                         <a class="btn btn-warning btn-sm" href="ticket_history.php?ticket_id=<?php echo urlencode($row["ticket_id"]); ?>">
                             <i class="ri-chat-voice-line align-middle"></i> Chat & Hist
                         </a>
+                        <?php if (has_perm('tickets', 'edit')) { ?>
                         <button class="btn btn-info btn-sm" onclick='openAssignModal(<?php echo json_encode($row["ticket_id"]); ?>, <?php echo json_encode($assigned_id); ?>, <?php echo json_encode($assigned_name); ?>)'>
                             <i class="ri-user-add-line align-middle"></i> Assign
                         </button>
+                        <?php } ?>
                     </div>
                 </div>
             <?php } ?>
@@ -736,6 +758,7 @@ Delete
 <div class="modal fade" id="AssignTicketModal">
 <div class="modal-dialog">
 <form method="POST">
+<?php echo csrf_field(); ?>
 <div class="modal-content">
 
 <div class="modal-header">
@@ -762,7 +785,7 @@ Delete
     {
     ?>
     <option value="<?php echo $m['sno']; ?>">
-    <?php echo htmlspecialchars($m['fname'].' '.$m['lname']); ?>
+    <?php echo htmlspecialchars($m['fname'].' '.$m['lname']) . ((int)$m['sno'] === (int)$u_user_id ? ' (Myself)' : ''); ?>
     </option>
     <?php } ?>
 </select>

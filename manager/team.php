@@ -1,6 +1,9 @@
 <?php include('header.php'); 
+if (!has_perm('teams', 'view') && !has_perm('team_members', 'view')) {
+    require_perm('teams', 'view');
+}
 
-$can_manage_any_team = ($my_permissions['can_manage_teams'] === 1);
+$can_manage_any_team = (has_perm('teams', 'create') || has_perm('teams', 'edit'));
 
 // FETCH Teams that this manager belongs to (or all active teams if global team admin)
 if($can_manage_any_team) {
@@ -29,9 +32,10 @@ if($can_manage_any_team) {
 }
 
 // IF MANAGER HAS TEAM ADMIN PRIVILEGE: HANDLE CREATE / EDIT TEAM
-if($can_manage_any_team && isset($_POST['save_team']))
+if(isset($_POST['save_team']))
 {
     $team_id     = isset($_POST['team_id']) ? intval($_POST['team_id']) : 0;
+    require_perm('teams', $team_id === 0 ? 'create' : 'edit');
     $name        = trim($_POST['name']);
     $description = trim($_POST['description']);
 
@@ -111,10 +115,15 @@ if($can_manage_any_team && isset($_POST['save_team']))
                             <h5 class="card-title mb-0 fw-bold"><?php echo htmlspecialchars($team['name'], ENT_QUOTES, 'UTF-8'); ?></h5>
                             <span class="fs-12 text-muted">ARN: <code class="fs-11"><?php echo htmlspecialchars($team['arn'] ?? 'Pending', ENT_QUOTES, 'UTF-8'); ?></code></span>
                         </div>
-                        <div>
+                        <div class="d-flex align-items-center gap-2">
                             <span class="badge bg-primary fs-12 px-2 py-1">
                                 <i class="ri-user-star-line me-1"></i><?php echo (int)$team['total_members']; ?> Member(s)
                             </span>
+                            <?php if (has_perm('team_members', 'view')) { ?>
+                                <a href="team_member.php?team_id=<?php echo (int)$team['id']; ?>" class="btn btn-sm btn-outline-primary">
+                                    <i class="ri-user-settings-line me-1"></i> Members &amp; Roles
+                                </a>
+                            <?php } ?>
                         </div>
                     </div>
                     <div class="card-body">

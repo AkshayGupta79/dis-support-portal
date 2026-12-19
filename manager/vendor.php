@@ -1,11 +1,15 @@
 <?php include('header.php'); 
+require_perm('vendors', 'view');
 
 // FETCH adminS (VENDORS)
 $cat = mysqli_query($con,"SELECT * FROM `admin` WHERE sno!='1' AND status!='0' ORDER BY sno DESC");
 
-// INSERT ONLY
+// INSERT / UPDATE VENDOR
 if(isset($_POST['save_admin']))
 {
+    verify_csrf();
+    $vendor_id = isset($_POST['vendor_id']) ? (int)$_POST['vendor_id'] : 0;
+    require_perm('vendors', $vendor_id === 0 ? 'create' : 'edit');
     $name = trim($_POST['name']);
     $email = trim($_POST['email']);
     $mobile = trim($_POST['mobile']);
@@ -13,16 +17,39 @@ if(isset($_POST['save_admin']))
     $company = trim($_POST['company']);
     $address = trim($_POST['address']);
 
-    $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-    $stmt = $con->prepare("INSERT INTO admin (name, email, mobile, password, cemail, address, status, date) VALUES (?, ?, ?, ?, ?, ?, '1', NOW())");
-    $stmt->bind_param("ssssss", $name, $email, $mobile, $hashed_pwd, $company, $address);
-    $stmt->execute();
-    $new_vid = (int)$con->insert_id;
-    if ($new_vid > 0 && function_exists('ensure_entity_arn')) {
-        ensure_entity_arn($con, 'admin', $new_vid, ['name' => $name, 'status' => 1]);
+    if ($vendor_id === 0) {
+        http_response_code(403);
+        die("<script>alert('Vendors can only be created from the Super Admin panel.');window.location.href='vendor.php';</script>");
+    } else {
+        if ($password !== '') {
+            $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
+            $stmt = $con->prepare("UPDATE admin SET name=?, email=?, mobile=?, password=?, cemail=?, address=? WHERE sno=? AND sno!=1");
+            $stmt->bind_param("ssssssi", $name, $email, $mobile, $hashed_pwd, $company, $address, $vendor_id);
+        } else {
+            $stmt = $con->prepare("UPDATE admin SET name=?, email=?, mobile=?, cemail=?, address=? WHERE sno=? AND sno!=1");
+            $stmt->bind_param("sssssi", $name, $email, $mobile, $company, $address, $vendor_id);
+        }
+        $stmt->execute();
+        $stmt->close();
     }
 
     echo "<script>window.location.href='$url_file_name';</script>";
+    exit;
+}
+
+// DELETE VENDOR (POST + CSRF)
+if (isset($_POST['delete_vendor_id'])) {
+    verify_csrf();
+    require_perm('vendors', 'delete');
+    $del_id = (int)$_POST['delete_vendor_id'];
+    if ($del_id > 1) {
+        $stmt = $con->prepare("DELETE FROM admin WHERE sno=? AND sno!=1");
+        $stmt->bind_param("i", $del_id);
+        $stmt->execute();
+        $stmt->close();
+    }
+    echo "<script>window.location.href='$url_file_name';</script>";
+    exit;
 }
 ?>
 
@@ -32,8 +59,7 @@ if(isset($_POST['save_admin']))
 
 <h4>Manage Vendor</h4>
 
-<!-- ADD BUTTON -->
-<button class="btn btn-primary mb-3" data-bs-toggle="modal" data-bs-target="#adminModal" onclick="openAddModal()">Add Vendor</button>
+<!-- Vendor creation is strictly Admin-only (admin/vendor.php) -->
 
 <div class="card shadow-sm border-0" style="border-radius: 14px;">
 <div class="card-body p-4">
@@ -47,7 +73,6 @@ if(isset($_POST['save_admin']))
 <th>Name</th>
 <th>Email</th>
 <th>Mobile</th>
-<th>Password</th>
 <th>Company Name</th>
 <th>Address</th>
 <th>Date</th>
@@ -60,25 +85,36 @@ $i=1;
 while($row=mysqli_fetch_array($cat))
 {
 $status=$row['status'];
+$safe_row = $row;
+unset($safe_row['password']);
 ?>
 <tr>
 <td>
-    <a class="btn btn-sm btn-soft-primary" href="javascript:void(0);" onclick="openViewModal(<?php echo h(json_encode($row)); ?>)">View</a>
+    <a class="btn btn-sm btn-soft-primary" href="javascript:void(0);" onclick="openViewModal(<?php echo h(json_encode($safe_row)); ?>)">View</a>
+    <?php if (has_perm('vendors', 'edit')) { ?>
+        <button type="button" class="btn btn-sm btn-info" onclick="openEditVendorModal(<?php echo h(json_encode($safe_row)); ?>)">Edit</button>
+    <?php } ?>
+    <?php if (has_perm('vendors', 'delete')) { ?>
+        <form method="POST" class="d-inline" onsubmit="return confirm('Delete this vendor?');">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="delete_vendor_id" value="<?php echo (int)$row['sno']; ?>">
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+        </form>
+    <?php } ?>
 </td>
 <td><?php echo $i++; ?></td>
-<td><?php echo $row['name'];?></td>
-<td><?php echo $row['email'];?></td>
-<td><?php echo $row['mobile'];?></td>
-<td><?php echo $row['password'];?></td>
-<td><?php echo $row['cemail'];?></td>
+<td><?php echo htmlspecialchars((string)$row['name'], ENT_QUOTES, 'UTF-8');?></td>
+<td><?php echo htmlspecialchars((string)$row['email'], ENT_QUOTES, 'UTF-8');?></td>
+<td><?php echo htmlspecialchars((string)$row['mobile'], ENT_QUOTES, 'UTF-8');?></td>
+<td><?php echo htmlspecialchars((string)$row['cemail'], ENT_QUOTES, 'UTF-8');?></td>
 <td>
     <?php if(!empty($row['address'])) { ?>
-        <a href="https://www.google.com/maps/search/?api=1&query=<?php echo urlencode($row['address']); ?>" target="_blank" class="text-primary">
+        <a href="https://www.google.com/maps/search/?api=1&query=<?php echo urlencode($row['address']); ?>" target="_blank" rel="noopener noreferrer" class="text-primary">
             <?php echo htmlspecialchars($row['address']); ?> <i class="ri-map-pin-line align-middle ms-1"></i>
         </a>
     <?php } else { echo '-'; } ?>
 </td>
-<td><?php echo $row['date'];?></td>
+<td><?php echo htmlspecialchars((string)$row['date'], ENT_QUOTES, 'UTF-8');?></td>
 </tr>
 
 <?php } ?>
@@ -98,6 +134,8 @@ $status=$row['status'];
 <div class="modal fade" id="adminModal" tabindex="-1">
 <div class="modal-dialog">
 <form method="POST">
+<?php echo csrf_field(); ?>
+<input type="hidden" name="vendor_id" id="vendor_id" value="0">
 <div class="modal-content">
 
 <div class="modal-header">
@@ -109,7 +147,7 @@ $status=$row['status'];
 <input type="text" name="name" id="name" class="form-control mb-2" placeholder="Name *" required>
 <input type="email" name="email" id="email" class="form-control mb-2" placeholder="Email *" required>
 <input type="text" name="mobile" id="mobile" class="form-control mb-2" placeholder="Mobile *" required>
-<input type="password" name="password" id="password" class="form-control mb-2" placeholder="Password *" required>
+<input type="password" name="password" id="password" class="form-control mb-2" placeholder="Password *">
 <input type="text" name="company" id="company" class="form-control mb-2" placeholder="Company Name (Optional)">
 <textarea name="address" id="address" class="form-control mb-2" placeholder="Address *" rows="3" required></textarea>
 </div>
@@ -128,12 +166,28 @@ $status=$row['status'];
 function openAddModal()
 {
 document.getElementById('modalTitle').innerText = "Add Vendor";
+document.getElementById('vendor_id').value = '0';
 document.getElementById('name').value = '';
 document.getElementById('email').value = '';
 document.getElementById('mobile').value = '';
 document.getElementById('password').value = '';
+document.getElementById('password').required = true;
 document.getElementById('company').value = '';
 document.getElementById('address').value = '';
+}
+
+function openEditVendorModal(v)
+{
+document.getElementById('modalTitle').innerText = "Edit Vendor";
+document.getElementById('vendor_id').value = v.sno;
+document.getElementById('name').value = v.name || '';
+document.getElementById('email').value = v.email || '';
+document.getElementById('mobile').value = v.mobile || '';
+document.getElementById('password').value = '';
+document.getElementById('password').required = false;
+document.getElementById('company').value = v.cemail || '';
+document.getElementById('address').value = v.address || '';
+new bootstrap.Modal(document.getElementById('adminModal')).show();
 }
 
 function openViewModal(vendorData) {

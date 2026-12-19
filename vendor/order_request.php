@@ -1,6 +1,127 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_once __DIR__ . '/../includes/rbac_helper.php';
+require_once __DIR__ . '/../includes/activity_helper.php';
+require_once __DIR__ . '/../includes/mailer_helper.php';
+require_once __DIR__ . '/../includes/whatsapp_helper.php';
+core_ensure_schema($con);
 
-<?php
+$vt_flow_steps = [
+    'assigned'                 => '1. Assigned',
+    'diagnosed_quoted'         => '2. Diagnosed & Quoted (Waiting OK Signal)',
+    'ok_signal_sent'           => '3. OK Signal Received',
+    'in_repair'                => '4. In Repair',
+    'completed_sent_to_office' => '5. Completed & Sent to Office',
+    'received_at_office'       => '6. Received at Office',
+];
+
+// VENDOR TICKET: SUBMIT DIAGNOSIS + QUOTE + ETA + SCREENSHOT/PDF
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vt_submit_diagnosis_quote'])) {
+    verify_csrf();
+    $vtid = (int)($_POST['vt_id'] ?? 0);
+    $diag_notes = trim((string)($_POST['diagnosis_notes'] ?? ''));
+    $repair_cost = (float)($_POST['repair_cost'] ?? 0);
+    $eta_date = trim((string)($_POST['eta_date'] ?? ''));
+    $eta_val = ($eta_date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $eta_date)) ? $eta_date : null;
+
+    if ($vtid > 0 && $diag_notes !== '') {
+        $chk = $con->prepare("SELECT id, ticket_id, status FROM `vendor_tickets` WHERE id = ? AND vendor_id = ? LIMIT 1");
+        $chk->bind_param("ii", $vtid, $u_user_id);
+        $chk->execute();
+        $vt_row = $chk->get_result()->fetch_assoc();
+        $chk->close();
+
+        if ($vt_row && in_array($vt_row['status'], ['assigned', 'diagnosed_quoted'], true)) {
+            $quote_file = null;
+            if (!empty($_FILES['quote_file']['name']) && is_uploaded_file($_FILES['quote_file']['tmp_name'])) {
+                $ext = strtolower(pathinfo($_FILES['quote_file']['name'], PATHINFO_EXTENSION));
+                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                $mime = $finfo ? finfo_file($finfo, $_FILES['quote_file']['tmp_name']) : '';
+                if ($finfo) finfo_close($finfo);
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true) && in_array($mime, ['image/jpeg', 'image/png', 'application/pdf'], true) && $_FILES['quote_file']['size'] <= 5242880) {
+                    $quote_file = 'vquote_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                    move_uploaded_file($_FILES['quote_file']['tmp_name'], __DIR__ . '/../img/' . $quote_file);
+                } else {
+                    die("<script>alert('Invalid quote file. Allowed: JPG, PNG, PDF up to 5MB.');window.location.href='order_request.php';</script>");
+                }
+            }
+
+            if ($quote_file !== null) {
+                $upd = $con->prepare("UPDATE `vendor_tickets` SET diagnosis_notes=?, repair_cost=?, eta_date=?, quote_file=?, status='diagnosed_quoted' WHERE id=? AND vendor_id=?");
+                $upd->bind_param("sdssii", $diag_notes, $repair_cost, $eta_val, $quote_file, $vtid, $u_user_id);
+            } else {
+                $upd = $con->prepare("UPDATE `vendor_tickets` SET diagnosis_notes=?, repair_cost=?, eta_date=?, status='diagnosed_quoted' WHERE id=? AND vendor_id=?");
+                $upd->bind_param("sdsii", $diag_notes, $repair_cost, $eta_val, $vtid, $u_user_id);
+            }
+            $upd->execute();
+            $upd->close();
+
+            $tid = $vt_row['ticket_id'];
+            log_activity($con, 'Vendor', $u_user_id, 'vendor_ticket_diagnosed', 'vendor_tickets', $vtid, null, ['ticket_id' => $tid, 'repair_cost' => $repair_cost, 'eta_date' => $eta_val]);
+
+            $admin_res = mysqli_query($con, "SELECT sno, email, mobile FROM `admin` WHERE status='0'");
+            while ($adm = mysqli_fetch_assoc($admin_res)) {
+                addNotification($con, 'Admin', $adm['sno'], 'Vendor Diagnosed & Quoted', "Vendor $u_name submitted diagnosis & quote (₹" . number_format($repair_cost, 2) . ") on ticket $tid.", "vendor_problem.php");
+                if (!empty($adm['email'])) {
+                    send_custom_notification_email($adm['email'], "[DIS-Ticket] Vendor Quote #$vtid ($tid)", "<p>Vendor <strong>" . htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8') . "</strong> submitted diagnosis &amp; quote of <strong>₹" . number_format($repair_cost, 2) . "</strong> for ticket <strong>" . htmlspecialchars($tid, ENT_QUOTES, 'UTF-8') . "</strong>.</p>");
+                }
+                if (!empty($adm['mobile'])) {
+                    send_whatsapp_notification($con, $adm['mobile'], "Vendor $u_name quoted Rs.$repair_cost on ticket $tid. Waiting for OK Signal.", 'vendor_quote');
+                }
+            }
+        }
+    }
+    echo "<script>window.location.href='order_request.php?vt_saved=1';</script>";
+    exit;
+}
+
+// VENDOR TICKET: START REPAIR (REQUIRES OK SIGNAL)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vt_start_repair'])) {
+    verify_csrf();
+    $vtid = (int)($_POST['vt_id'] ?? 0);
+    $chk = $con->prepare("SELECT id, ticket_id, status FROM `vendor_tickets` WHERE id = ? AND vendor_id = ? LIMIT 1");
+    $chk->bind_param("ii", $vtid, $u_user_id);
+    $chk->execute();
+    $vt_row = $chk->get_result()->fetch_assoc();
+    $chk->close();
+
+    if (!$vt_row || $vt_row['status'] !== 'ok_signal_sent') {
+        die("<script>alert('Cannot start repair: Waiting for Back-Office OK Signal.');window.location.href='order_request.php';</script>");
+    }
+    $upd = $con->prepare("UPDATE `vendor_tickets` SET status='in_repair' WHERE id=? AND vendor_id=?");
+    $upd->bind_param("ii", $vtid, $u_user_id);
+    $upd->execute();
+    $upd->close();
+    log_activity($con, 'Vendor', $u_user_id, 'vendor_ticket_in_repair', 'vendor_tickets', $vtid, null, ['ticket_id' => $vt_row['ticket_id']]);
+    echo "<script>window.location.href='order_request.php?vt_saved=1';</script>";
+    exit;
+}
+
+// VENDOR TICKET: COMPLETE & SEND TO OFFICE
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['vt_complete_dispatch'])) {
+    verify_csrf();
+    $vtid = (int)($_POST['vt_id'] ?? 0);
+    $chk = $con->prepare("SELECT id, ticket_id, status FROM `vendor_tickets` WHERE id = ? AND vendor_id = ? LIMIT 1");
+    $chk->bind_param("ii", $vtid, $u_user_id);
+    $chk->execute();
+    $vt_row = $chk->get_result()->fetch_assoc();
+    $chk->close();
+
+    if ($vt_row && $vt_row['status'] === 'in_repair') {
+        $upd = $con->prepare("UPDATE `vendor_tickets` SET status='completed_sent_to_office' WHERE id=? AND vendor_id=?");
+        $upd->bind_param("ii", $vtid, $u_user_id);
+        $upd->execute();
+        $upd->close();
+        $tid = $vt_row['ticket_id'];
+        log_activity($con, 'Vendor', $u_user_id, 'vendor_ticket_completed', 'vendor_tickets', $vtid, null, ['ticket_id' => $tid]);
+        $admin_res = mysqli_query($con, "SELECT sno FROM `admin` WHERE status='0'");
+        while ($adm = mysqli_fetch_assoc($admin_res)) {
+            addNotification($con, 'Admin', $adm['sno'], 'Vendor Repair Completed', "Vendor $u_name completed repair & dispatched item to office for ticket $tid.", "vendor_problem.php");
+        }
+    }
+    echo "<script>window.location.href='order_request.php?vt_saved=1';</script>";
+    exit;
+}
+
 // ============================
 // UPDATE STATUS + REMARK
 // ============================
@@ -52,6 +173,7 @@ if(isset($_POST['update_remark']))
     while ($adm = mysqli_fetch_assoc($admin_res)) {
         addNotification($con, 'Admin', $adm['sno'], 'Vendor Submitted Quotation', "Vendor $u_name submitted quotation$cost_text on ticket problem $tid.", "vendor_problem_request.php");
     }
+    log_activity($con, 'Vendor', $u_user_id, 'vendor_problem_quoted', 'ticket_problem', $sno, null, ['ticket_id' => $tid, 'total_amount' => $total_amount]);
 
     echo "<script>window.location.href='order_request.php';</script>";
     exit;
@@ -88,6 +210,7 @@ if(isset($_POST['send_problem_msg']))
         while ($adm = mysqli_fetch_assoc($admin_res)) {
             addNotification($con, 'Admin', $adm['sno'], 'New Message from Vendor', "Vendor " . $u_name . " replied regarding ticket problem $tid.", "ticket_history.php?ticket_id=" . urlencode($tid));
         }
+        log_activity($con, 'Vendor', $u_user_id, 'vendor_problem_chat_sent', 'ticket_problem', $problem_id, null, ['ticket_id' => $tid]);
     }
     echo "<script>window.location.href='order_request.php';</script>";
     exit;
@@ -100,11 +223,103 @@ $stmt = $con->prepare("SELECT * FROM ticket_problem WHERE vendor_id = ? ORDER BY
 $stmt->bind_param("i", $u_user_id);
 $stmt->execute();
 $cat = $stmt->get_result();
+
+$vendor_tickets = [];
+$vt_q = $con->prepare("SELECT * FROM `vendor_tickets` WHERE vendor_id = ? ORDER BY id DESC");
+if ($vt_q) {
+    $vt_q->bind_param("i", $u_user_id);
+    $vt_q->execute();
+    $vt_res = $vt_q->get_result();
+    while ($vtr = $vt_res->fetch_assoc()) $vendor_tickets[] = $vtr;
+    $vt_q->close();
+}
 ?>
 
 <div class="main-content">
 <div class="page-content">
 <div class="container-fluid">
+
+<?php if (!empty($_GET['vt_saved'])): ?>
+    <div class="alert alert-success alert-dismissible fade show">Vendor ticket status updated.<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+<?php endif; ?>
+
+<!-- LINKED VENDOR TICKETS & 6-STAGE FLOW STEPPER -->
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0 fw-bold"><i class="ri-flow-chart me-1 text-primary"></i> Linked Vendor Tickets (6-Stage Repair Flow)</h5>
+        <span class="badge bg-primary-subtle text-primary"><?php echo count($vendor_tickets); ?> Ticket(s)</span>
+    </div>
+    <div class="card-body">
+        <?php if (empty($vendor_tickets)): ?>
+            <p class="text-muted fs-13 mb-0">No linked vendor repair tickets assigned yet.</p>
+        <?php else: foreach ($vendor_tickets as $vt):
+            $st_keys = array_keys($vt_flow_steps);
+            $curr_idx = array_search($vt['status'], $st_keys, true);
+            if ($curr_idx === false) $curr_idx = 0;
+        ?>
+            <div class="border rounded p-3 mb-3 bg-light-subtle">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div>
+                        <span class="fw-bold fs-14">Vendor Ticket #<?php echo (int)$vt['id']; ?></span>
+                        <span class="badge bg-dark-subtle text-dark ms-1">Main Ticket: <?php echo htmlspecialchars($vt['ticket_id'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    </div>
+                    <span class="badge bg-info fs-12"><?php echo htmlspecialchars($vt_flow_steps[$vt['status']] ?? $vt['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                </div>
+                <p class="fs-13 mb-2"><strong>Issue:</strong> <?php echo htmlspecialchars($vt['issue_summary'], ENT_QUOTES, 'UTF-8'); ?></p>
+
+                <!-- Visual 6-Stage Flow Stepper -->
+                <div class="d-flex flex-wrap gap-1 mb-3">
+                    <?php foreach ($st_keys as $idx => $skey):
+                        $cls = $idx < $curr_idx ? 'bg-success text-white' : ($idx === $curr_idx ? 'bg-primary text-white' : 'bg-light text-muted border');
+                    ?>
+                        <span class="badge <?php echo $cls; ?> fs-11 py-1 px-2"><?php echo htmlspecialchars($vt_flow_steps[$skey], ENT_QUOTES, 'UTF-8'); ?></span>
+                    <?php endforeach; ?>
+                </div>
+
+                <?php if (in_array($vt['status'], ['assigned', 'diagnosed_quoted'], true)): ?>
+                    <form method="POST" enctype="multipart/form-data" class="row g-2 align-items-end">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="vt_id" value="<?php echo (int)$vt['id']; ?>">
+                        <div class="col-md-4">
+                            <label class="form-label fs-11">Issue Diagnosis</label>
+                            <input type="text" name="diagnosis_notes" class="form-control form-control-sm" required value="<?php echo htmlspecialchars((string)($vt['diagnosis_notes'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Fault diagnosis...">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fs-11">Repair Cost (₹)</label>
+                            <input type="number" step="0.01" name="repair_cost" class="form-control form-control-sm" required value="<?php echo htmlspecialchars((string)$vt['repair_cost'], ENT_QUOTES, 'UTF-8'); ?>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fs-11">ETA Date</label>
+                            <input type="date" name="eta_date" class="form-control form-control-sm" value="<?php echo htmlspecialchars((string)($vt['eta_date'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fs-11">Quote (Img/PDF)</label>
+                            <input type="file" name="quote_file" class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.pdf">
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" name="vt_submit_diagnosis_quote" class="btn btn-sm btn-primary w-100">Submit Quote</button>
+                        </div>
+                    </form>
+                    <?php if ($vt['status'] === 'diagnosed_quoted'): ?>
+                        <div class="alert alert-warning py-1 px-2 mt-2 mb-0 fs-12"><i class="ri-lock-line me-1"></i> Waiting for Back-Office OK Signal before repair can start.</div>
+                    <?php endif; ?>
+                <?php elseif ($vt['status'] === 'ok_signal_sent'): ?>
+                    <form method="POST" class="d-inline">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="vt_id" value="<?php echo (int)$vt['id']; ?>">
+                        <button type="submit" name="vt_start_repair" class="btn btn-sm btn-success"><i class="ri-tools-line me-1"></i> OK Signal Received — Start Repair</button>
+                    </form>
+                <?php elseif ($vt['status'] === 'in_repair'): ?>
+                    <form method="POST" class="d-inline">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="vt_id" value="<?php echo (int)$vt['id']; ?>">
+                        <button type="submit" name="vt_complete_dispatch" class="btn btn-sm btn-info text-white"><i class="ri-truck-line me-1"></i> Repair Completed &amp; Send to Office</button>
+                    </form>
+                <?php endif; ?>
+            </div>
+        <?php endforeach; endif; ?>
+    </div>
+</div>
 
 <h4>Manage Problem Request</h4>
 

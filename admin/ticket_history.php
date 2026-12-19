@@ -1,6 +1,78 @@
 <?php include('header.php'); 
+require_once __DIR__ . '/../includes/rbac_helper.php';
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
 
 $ticket_id = mysqli_real_escape_string($con,$_GET['ticket_id']);
+
+// AMC / NON-AMC CHARGE OVERRIDE & VERIFICATION
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_charge_verification'])) {
+    verify_csrf();
+    $smode = in_array($_POST['service_mode'] ?? '', ['Online', 'Call', 'On-Site', 'AMC'], true) ? $_POST['service_mode'] : 'Online';
+    $non_amc = (float)($_POST['non_amc_charge'] ?? 0);
+    $override = ($_POST['charge_override'] ?? '') !== '' ? (float)$_POST['charge_override'] : null;
+    $verified = isset($_POST['mark_verified']) ? 1 : 0;
+    $admin_id = (int)($u_user_id ?? 1);
+
+    $st = $con->prepare("UPDATE `ticket` SET service_mode=?, non_amc_charge=?, charge_override=?, charge_verified=?, charge_verified_by=?, charge_verified_at=IF(?=1, NOW(), charge_verified_at) WHERE ticket_id=?");
+    $st->bind_param("sddiiis", $smode, $non_amc, $override, $verified, $admin_id, $verified, $ticket_id);
+    $st->execute();
+    $st->close();
+    log_activity($con, 'Admin', $admin_id, 'ticket_charge_updated', 'ticket', $ticket_id, null, ['service_mode' => $smode, 'charge_override' => $override, 'verified' => $verified]);
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// ADD STRUCTURED TICKET SUB-QUERY
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_ticket_query'])) {
+    verify_csrf();
+    $qtype = in_array($_POST['query_type'] ?? '', ['part_purchase', 'service_charge', 'repair_intake', 'courtesy_zero'], true) ? $_POST['query_type'] : 'service_charge';
+    $qamt = $qtype === 'courtesy_zero' ? 0.00 : (float)($_POST['query_amount'] ?? 0);
+    $qstat = $qtype === 'courtesy_zero' ? 'courtesy_verified' : ($qamt > 0 ? 'pending_payment' : 'pending_quote');
+    $qnotes = trim((string)($_POST['query_notes'] ?? ''));
+    $admin_id = (int)($u_user_id ?? 1);
+    $vby = $qtype === 'courtesy_zero' ? $admin_id : null;
+    $raised_by = 'Admin: ' . ($u_name ?? 'Admin');
+
+    $st = $con->prepare("INSERT INTO `ticket_queries` (ticket_id, query_type, amount, status, raised_by, verified_by, notes) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    $st->bind_param("ssdssis", $ticket_id, $qtype, $qamt, $qstat, $raised_by, $vby, $qnotes);
+    $st->execute();
+    $qid = (int)$con->insert_id;
+    $st->close();
+    log_activity($con, 'Admin', $admin_id, 'ticket_query_created', 'ticket_queries', $qid, null, ['ticket_id' => $ticket_id, 'query_type' => $qtype, 'amount' => $qamt, 'status' => $qstat]);
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// UPDATE / VERIFY TICKET SUB-QUERY
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_ticket_query'])) {
+    verify_csrf();
+    $qid = (int)($_POST['query_id'] ?? 0);
+    $qamt = (float)($_POST['query_amount'] ?? 0);
+    $qstat = in_array($_POST['query_status'] ?? '', ['pending_quote', 'pending_payment', 'paid', 'verified', 'courtesy_verified'], true) ? $_POST['query_status'] : 'pending_quote';
+    $admin_id = (int)($u_user_id ?? 1);
+    $vby = in_array($qstat, ['verified', 'courtesy_verified'], true) ? $admin_id : null;
+
+    if ($qid > 0) {
+        $st = $con->prepare("UPDATE `ticket_queries` SET amount=?, status=?, verified_by=COALESCE(?, verified_by) WHERE id=? AND ticket_id=?");
+        $st->bind_param("dsiis", $qamt, $qstat, $vby, $qid, $ticket_id);
+        $st->execute();
+        $st->close();
+        log_activity($con, 'Admin', $admin_id, 'ticket_query_updated', 'ticket_queries', $qid, null, ['amount' => $qamt, 'status' => $qstat]);
+    }
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+$ticket_queries = [];
+$tq_stmt = $con->prepare("SELECT * FROM `ticket_queries` WHERE ticket_id = ? ORDER BY id DESC");
+if ($tq_stmt) {
+    $tq_stmt->bind_param("s", $ticket_id);
+    $tq_stmt->execute();
+    $tq_res = $tq_stmt->get_result();
+    while ($qr = $tq_res->fetch_assoc()) $ticket_queries[] = $qr;
+    $tq_stmt->close();
+}
 
 // Fetch ticket owner details along with call type and team
 $tkt_owner_q = mysqli_query($con, "
@@ -97,6 +169,8 @@ if(isset($_POST['close_chat'])) {
 
     // Update ticket status to 2 (closed) and call_type_id to 8 (Closed Call)
     mysqli_query($con,"UPDATE ticket SET status='2', call_type_id='8', closed_at=NOW() WHERE ticket_id='$ticket_id'");
+    $amc_res = amc_deduct_call_on_close($con, (int)$close_client_id, $ticket_id);
+    log_activity($con, 'Admin', (int)($u_user_id ?? 1), 'ticket_closed', 'ticket', $ticket_id, null, ['amc_deduction' => $amc_res]);
 
     // Add activity log
     mysqli_query($con, "INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Admin', '$u_user_id', '$ticket_id', 'Ticket marked as Closed and Resolved by Admin.', NOW())");
@@ -413,6 +487,106 @@ if(isset($_POST['send_msg']))
         </div>
     </div>
     
+    <!-- AMC / PAY-PER-CALL CHARGE VERIFICATION -->
+    <div class="card mt-3">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0 fs-14">AMC / Pay-Per-Call Charge</h5>
+            <?php if (!empty($tkt_owner['charge_verified'])): ?>
+                <span class="badge bg-success">Verified</span>
+            <?php else: ?>
+                <span class="badge bg-warning text-dark">Pending Verify</span>
+            <?php endif; ?>
+        </div>
+        <div class="card-body">
+            <form method="POST" class="row g-2">
+                <?php echo csrf_field(); ?>
+                <div class="col-6">
+                    <label class="form-label fs-11">Mode</label>
+                    <select name="service_mode" class="form-select form-select-sm">
+                        <?php foreach (['Online', 'Call', 'On-Site', 'AMC'] as $sm): ?>
+                            <option value="<?php echo $sm; ?>" <?php echo ($tkt_owner['service_mode'] ?? 'Online') === $sm ? 'selected' : ''; ?>><?php echo $sm; ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="form-label fs-11">Charge (₹)</label>
+                    <input type="number" step="0.01" name="non_amc_charge" class="form-control form-control-sm" value="<?php echo htmlspecialchars((string)($tkt_owner['non_amc_charge'] ?? '0'), ENT_QUOTES, 'UTF-8'); ?>">
+                </div>
+                <div class="col-12">
+                    <label class="form-label fs-11">Admin Override (₹, optional)</label>
+                    <input type="number" step="0.01" name="charge_override" class="form-control form-control-sm" value="<?php echo htmlspecialchars((string)($tkt_owner['charge_override'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Leave blank for standard">
+                </div>
+                <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="mark_verified" id="mark_verified" value="1" <?php echo !empty($tkt_owner['charge_verified']) ? 'checked' : ''; ?>>
+                        <label class="form-check-label fs-12" for="mark_verified">Mark Charge Verified</label>
+                    </div>
+                    <button type="submit" name="save_charge_verification" class="btn btn-sm btn-primary">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- STRUCTURED TICKET SUB-QUERIES -->
+    <div class="card mt-3">
+        <div class="card-header">
+            <h5 class="mb-0 fs-14">Ticket Sub-Queries &amp; Back-Office Verify</h5>
+        </div>
+        <div class="card-body">
+            <form method="POST" class="row g-2 mb-3 pb-2 border-bottom">
+                <?php echo csrf_field(); ?>
+                <div class="col-7">
+                    <select name="query_type" class="form-select form-select-sm">
+                        <option value="part_purchase">Part Purchase</option>
+                        <option value="service_charge">Service Charge</option>
+                        <option value="repair_intake">Repair Intake</option>
+                        <option value="courtesy_zero">₹0 Courtesy</option>
+                    </select>
+                </div>
+                <div class="col-5">
+                    <input type="number" step="0.01" name="query_amount" class="form-control form-control-sm" placeholder="₹ Amount" value="0">
+                </div>
+                <div class="col-9">
+                    <input type="text" name="query_notes" class="form-control form-control-sm" placeholder="Notes / part details...">
+                </div>
+                <div class="col-3">
+                    <button type="submit" name="add_ticket_query" class="btn btn-sm btn-success w-100">Add</button>
+                </div>
+            </form>
+
+            <?php if (empty($ticket_queries)): ?>
+                <p class="text-muted fs-12 mb-0">No sub-queries logged yet.</p>
+            <?php else: foreach ($ticket_queries as $tq): ?>
+                <form method="POST" class="border rounded p-2 mb-2 bg-light-subtle fs-12">
+                    <?php echo csrf_field(); ?>
+                    <input type="hidden" name="query_id" value="<?php echo (int)$tq['id']; ?>">
+                    <div class="d-flex justify-content-between mb-1">
+                        <strong><?php echo htmlspecialchars($tq['query_type'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <span class="badge bg-secondary-subtle text-dark"><?php echo htmlspecialchars($tq['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    </div>
+                    <?php if (!empty($tq['notes'])): ?>
+                        <div class="text-muted fs-11 mb-1"><?php echo htmlspecialchars($tq['notes'], ENT_QUOTES, 'UTF-8'); ?></div>
+                    <?php endif; ?>
+                    <div class="row g-1 align-items-center">
+                        <div class="col-4">
+                            <input type="number" step="0.01" name="query_amount" class="form-control form-control-sm" value="<?php echo htmlspecialchars((string)$tq['amount'], ENT_QUOTES, 'UTF-8'); ?>">
+                        </div>
+                        <div class="col-5">
+                            <select name="query_status" class="form-select form-select-sm">
+                                <?php foreach (['pending_quote', 'pending_payment', 'paid', 'verified', 'courtesy_verified'] as $st_opt): ?>
+                                    <option value="<?php echo $st_opt; ?>" <?php echo $tq['status'] === $st_opt ? 'selected' : ''; ?>><?php echo $st_opt; ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-3">
+                            <button type="submit" name="update_ticket_query" class="btn btn-sm btn-primary w-100">Save</button>
+                        </div>
+                    </div>
+                </form>
+            <?php endforeach; endif; ?>
+        </div>
+    </div>
+
     <!-- PROBLEMS (ACCORDION) -->
     <div class="card mt-3">
         <div class="card-header">

@@ -17,6 +17,17 @@ $stmt_replied = $con->prepare("SELECT sno FROM `ticket_problem` WHERE vendor_id=
 $stmt_replied->bind_param("i", $u_user_id);
 $stmt_replied->execute();
 $replied_problems = $stmt_replied->get_result()->num_rows;
+
+require_once __DIR__ . '/../includes/core_schema_helper.php';
+core_ensure_schema($con);
+$vt_ok_count = 0;
+$vt_st = @$con->prepare("SELECT COUNT(*) AS cnt FROM `vendor_tickets` WHERE vendor_id = ? AND status IN ('assigned','ok_signal_sent','in_repair')");
+if ($vt_st) {
+    $vt_st->bind_param("i", $u_user_id);
+    $vt_st->execute();
+    $vt_ok_count = (int)($vt_st->get_result()->fetch_assoc()['cnt'] ?? 0);
+    $vt_st->close();
+}
 ?>
 
 <div class="main-content">

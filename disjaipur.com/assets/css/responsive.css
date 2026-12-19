@@ -1,0 +1,224 @@
+/**
+ * Responsive Media Queries
+ * DIS - Data Integrated Solutions
+ */
+
+/* ==========================================================================
+   Tablets & Medium Screens (max-width: 1024px)
+   ========================================================================== */
+@media screen and (max-width: 1024px) {
+    .hero-corporate {
+        background-image: none;
+        background-color: #0E141D;
+    }
+
+    .hero-corporate::before {
+        display: none;
+    }
+
+    .hero-layout {
+        grid-template-columns: 1fr;
+        gap: 36px;
+        text-align: left;
+    }
+
+    .hero-text-col {
+        max-width: 100%;
+    }
+
+    .hero-lead {
+        margin-left: 0;
+        margin-right: 0;
+    }
+
+    .hero-ctas {
+        justify-content: flex-start;
+    }
+
+    .hero-media {
+        min-height: auto;
+    }
+
+    .hero-mobile-img {
+        display: block;
+        width: 100%;
+        max-width: 560px;
+        height: auto;
+        border-radius: var(--radius-md);
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.4);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .hero-snapshot-bar {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+    }
+
+    .services-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .why-us-container {
+        grid-template-columns: 1fr;
+    }
+
+    .value-layout {
+        grid-template-columns: 1fr;
+        gap: 40px;
+    }
+
+    .products-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .solution-services-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .clients-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .contact-cards-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 30px;
+    }
+
+    .stat-box::after {
+        display: none;
+    }
+
+    .footer-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 40px;
+    }
+}
+
+/* ==========================================================================
+   Mobile & Small Tablets (max-width: 768px)
+   ========================================================================== */
+@media screen and (max-width: 768px) {
+    .top-bar {
+        display: none; /* Hide dense top-bar on mobile to keep header clean */
+    }
+
+    .desktop-nav {
+        display: none; /* Controlled by mobile drawer */
+    }
+
+    .hamburger-btn {
+        display: flex;
+    }
+
+    .mobile-drawer {
+        display: block;
+    }
+
+    .btn-header {
+        display: none; /* Keep header compact on small screens */
+    }
+
+    .hero-snapshot-bar {
+        grid-template-columns: 1fr;
+        gap: 14px;
+    }
+
+    .services-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .why-us-list {
+        grid-template-columns: 1fr;
+    }
+
+    .about-story-grid {
+        grid-template-columns: 1fr;
+        gap: 40px;
+    }
+
+    .products-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .solution-services-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .clients-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .contact-cards-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .testimonials-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .stats-grid {
+        grid-template-columns: 1fr;
+        gap: 26px;
+    }
+
+    .footer-grid {
+        grid-template-columns: 1fr;
+        gap: 36px;
+    }
+
+    .footer-bottom-inner {
+        flex-direction: column;
+        gap: 8px;
+        text-align: center;
+    }
+
+    .floating-call-badge {
+        position: static;
+        margin-top: 20px;
+    }
+
+    .map-info-floating-card {
+        position: static;
+        margin-bottom: 20px;
+        max-width: 100%;
+    }
+
+    .whatsapp-floating-btn {
+        bottom: 20px;
+        right: 20px;
+    }
+
+    .whatsapp-icon-wrapper {
+        width: 52px;
+        height: 52px;
+        font-size: 1.7rem;
+    }
+}
+
+/* ==========================================================================
+   Small Mobile Phones (max-width: 480px)
+   ========================================================================== */
+@media screen and (max-width: 480px) {
+    .hero-ctas {
+        flex-direction: column;
+        width: 100%;
+    }
+
+    .hero-ctas .btn {
+        width: 100%;
+    }
+
+    .value-badges {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 14px;
+    }
+
+    .clients-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -23,6 +23,7 @@ if(strpos($full_url, '%3Cscript%3E') !== false)
 
 ob_start();
 include('config.php');
+require_once __DIR__ . '/../includes/rbac_helper.php';
 
 if(isset($_SESSION['Manaits_ecom_b']))
 {
@@ -33,7 +34,7 @@ if(isset($_SESSION['Manaits_ecom_b']))
     $result = $stmt->get_result();
     if($juw = $result->fetch_assoc())
     {
-      $u_user_id=$juw['sno'];
+      $u_user_id=(int)$juw['sno'];
       $u_fname = $juw['fname'];
       $u_lname = $juw['lname'];
       $u_name = $juw['fname'] . ' ' . $juw['lname'];
@@ -41,34 +42,28 @@ if(isset($_SESSION['Manaits_ecom_b']))
       $u_profile_image = $juw['profile_image'];
       $u_mobile = $juw['mobile'];
       $u_can_manage_teams = (int)($juw['can_manage_teams'] ?? 0);
+      $u_perm_version = (int)($juw['perm_version'] ?? 1);
+      $_SESSION['Manaits_perm_version'] = $u_perm_version;
 
-      // Resolve aggregated team capabilities for this manager across all teams
+      // 3-Layer RBAC Resolution: (Direct Roles OR Team Roles OR Legacy Flags) + Inline Allow/Deny Overrides
+      // Hard-lock admin-only modules ('roles', 'managers') so managers can never be granted privilege-admin access
+      $rbac_bundle    = resolve_manager_permissions($con, $u_user_id, $u_can_manage_teams);
+      $rbac_effective = $rbac_bundle['effective'];
+      $rbac_effective['roles'] = ['view' => 0, 'create' => 0, 'edit' => 0, 'delete' => 0];
+      $rbac_effective['managers'] = ['view' => 0, 'create' => 0, 'edit' => 0, 'delete' => 0];
+      $rbac_base      = $rbac_bundle['base'];
+      $rbac_inline    = $rbac_bundle['inline'];
+
+      // Legacy $my_permissions compatibility map
       $my_permissions = [
-          'can_diagnose'           => 0,
-          'can_assign_tickets'     => 0,
-          'can_manage_vendors'     => 0,
-          'can_approve_quotations' => 0,
-          'can_manage_teams'       => $u_can_manage_teams,
-          'can_view_reports'       => 0,
-          'can_create_tickets'     => 1
+          'can_diagnose'           => (int)($rbac_effective['diagnosis']['create'] || $rbac_effective['diagnosis']['edit']),
+          'can_assign_tickets'     => (int)($rbac_effective['tickets']['edit']),
+          'can_manage_vendors'     => (int)($rbac_effective['vendors']['view'] || $rbac_effective['vendors']['edit']),
+          'can_approve_quotations' => (int)($rbac_effective['vendor_problems']['edit']),
+          'can_manage_teams'       => (int)($rbac_effective['teams']['edit'] || $rbac_effective['teams']['create']),
+          'can_view_reports'       => (int)($rbac_effective['reports']['view']),
+          'can_create_tickets'     => (int)($rbac_effective['tickets']['create']),
       ];
-
-      $tp_stmt = $con->prepare("SELECT * FROM `team_member` WHERE manager_id = ? AND status = 1");
-      if ($tp_stmt) {
-          $tp_stmt->bind_param("i", $u_user_id);
-          $tp_stmt->execute();
-          $tp_res = $tp_stmt->get_result();
-          while ($tp = $tp_res->fetch_assoc()) {
-              if ($tp['can_diagnose'])           $my_permissions['can_diagnose'] = 1;
-              if ($tp['can_assign_tickets'])     $my_permissions['can_assign_tickets'] = 1;
-              if ($tp['can_manage_vendors'])     $my_permissions['can_manage_vendors'] = 1;
-              if ($tp['can_approve_quotations']) $my_permissions['can_approve_quotations'] = 1;
-              if ($tp['can_manage_teams'])       $my_permissions['can_manage_teams'] = 1;
-              if ($tp['can_view_reports'])       $my_permissions['can_view_reports'] = 1;
-              if ($tp['can_create_tickets'])     $my_permissions['can_create_tickets'] = 1;
-          }
-          $tp_stmt->close();
-      }
     }
     else
     {
@@ -164,6 +159,8 @@ if ($url_file_name == 'ticket_request.php') {
     </script>
     <meta charset="utf-8" />
     <title><?php echo $ttname; ?> |Dashboard</title>
+    <link rel="icon" type="image/png" href="../img/logo.png">
+    <link rel="apple-touch-icon" href="../img/logo.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta content="<?php echo $ttname; ?> |Dashboard" name="<?php echo $ttname; ?>" />
     <meta content="<?php echo $ttname; ?>" name="<?php echo $ttname; ?>" />
@@ -229,6 +226,14 @@ if ($url_file_name == 'ticket_request.php') {
                                 <span></span>
                             </span>
                         </button>
+                    </div>
+
+                    <!-- Center Logged-In Manager Identifier -->
+                    <div class="d-flex align-items-center justify-content-center mx-auto px-2">
+                        <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill fs-13 fw-semibold text-truncate" style="max-width: 260px;" title="Logged in as <?php echo htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8'); ?>">
+                            <i class="ri-user-star-line me-1 align-middle"></i>
+                            <span class="d-none d-sm-inline">Manager: </span><?php echo htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8'); ?>
+                        </span>
                     </div>
 
                     <div class="d-flex align-items-center">
@@ -410,6 +415,7 @@ if ($url_file_name == 'ticket_request.php') {
                             </a>
                         </li> <!-- end Dashboard Menu -->
 
+                        <?php if (has_perm('users', 'view')) { ?>
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="#sidebarManageUsers" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarManageUsers">
                                 <i class="ri-team-line"></i> <span data-key="t-users" style="font-family: 'Outfit', sans-serif !important;"> Manage Users</span>
@@ -427,57 +433,141 @@ if ($url_file_name == 'ticket_request.php') {
                                     </li>
                                 </ul>
                             </div>
-                        </li> 
+                        </li>
+                        <?php } ?>
 
+                        <?php if (has_perm('teams', 'view') || has_perm('team_members', 'view')) { ?>
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="team.php">
-                                <i class="ri-group-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">My Teams</span>
+                                <i class="ri-group-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Teams &amp; Groups</span>
                             </a>
                         </li>
+                        <?php } ?>
+
+                        <?php if (has_perm('vendors', 'view')) { ?>
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="vendor.php">
                                 <i class="ri-store-3-line"></i> <span data-key="t-dashboards" style="font-family: 'Outfit', sans-serif !important;">Manage Vendor</span>
                             </a>
-                        </li> 
+                        </li>
+                        <?php } ?>
 
+                        <?php if (has_perm('vendor_problems', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="#sidebarVendorProb" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarVendorProb">
+                                <i class="ri-tools-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Vendor Problems</span>
+                            </a>
+                            <div class="collapse menu-dropdown" id="sidebarVendorProb">
+                                <ul class="nav nav-sm flex-column">
+                                    <li class="nav-item"><a href="vendor_problem_request.php" class="nav-link">Problem Requests</a></li>
+                                    <li class="nav-item"><a href="vendor_problem.php" class="nav-link">Problem History</a></li>
+                                </ul>
+                            </div>
+                        </li>
+                        <?php } ?>
+
+                        <?php if (has_perm('products', 'view')) { ?>
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="product.php">
                                 <i class="ri-store-2-line"></i> <span data-key="t-products" style="font-family: 'Outfit', sans-serif !important;">Manage Products</span>
                             </a>
-                        </li> <!-- end Products Menu -->
+                        </li>
+                        <?php } ?>
 
+                        <?php if (has_perm('tickets', 'view') || has_perm('tickets', 'create')) { ?>
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="#sidebarAuthGENZ" data-bs-toggle="collapse" role="button" aria-expanded="false" aria-controls="sidebarAuthGENZ">
                                 <i class="ri-ticket-2-line"></i> <span data-key="t-authentication" style="font-family: 'Outfit', sans-serif !important;"> Manage Tickets</span>
                             </a>
                             <div class="collapse menu-dropdown" id="sidebarAuthGENZ">
                                 <ul class="nav nav-sm flex-column">
-                                    
+                                    <?php if (has_perm('tickets', 'create')) { ?>
                                     <li class="nav-item">
-                                         <a href="ticket_add.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Add
-                                        </a>
+                                         <a href="ticket_add.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Add</a>
+                                    </li>
+                                    <?php } ?>
+                                    <?php if (has_perm('tickets', 'view')) { ?>
+                                    <li class="nav-item">
+                                        <a href="ticket_request.php?type=my" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Personal Tickets</a>
                                     </li>
                                     <li class="nav-item">
-                                        <a href="ticket_request.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Request
-                                        </a>
+                                        <a href="ticket_request.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Request</a>
                                     </li>
                                     <li class="nav-item">
-                                        <a href="ticket" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Complete
-                                        </a>
+                                        <a href="ticket.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Tickets Complete</a>
                                     </li>
                                     <li class="nav-item">
-                                        <a href="ticket_logs.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Ticket Logs
-                                        </a>
+                                        <a href="ticket_logs.php" class="nav-link" style="font-family: 'Outfit', sans-serif !important;">Ticket Logs</a>
                                     </li>
+                                    <?php } ?>
                                 </ul>
                             </div>
                         </li>
+                        <?php } ?>
 
+                        <?php if (has_perm('call_types', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="call_type.php">
+                                <i class="ri-git-branch-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Call Types Workflow</span>
+                            </a>
+                        </li>
+                        <?php } ?>
+
+                        <?php if (has_perm('promocodes', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="promocode.php">
+                                <i class="ri-coupon-3-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Promo Codes</span>
+                            </a>
+                        </li>
+                        <?php } ?>
+
+                        <!-- Admin-only modules (activity_logs, roles, manager_privileges) are hard-locked to admin/ -->
+
+                        <?php if (has_perm('reports', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="manager_report.php">
+                                <i class="ri-bar-chart-grouped-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Manager Reports</span>
+                            </a>
+                        </li>
+                        <?php } ?>
+
+                        <?php if (has_perm('contactus', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="contactus.php">
+                                <i class="ri-contacts-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Contact Inquiries</span>
+                            </a>
+                        </li>
+                        <?php } ?>
+
+                        <?php if (has_perm('amc_plans', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="amc_plans.php">
+                                <i class="ri-vip-crown-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">AMC Plans &amp; Subs</span>
+                            </a>
+                        </li>
+                        <?php } ?>
+
+                        <?php if (has_perm('orders', 'view')) { ?>
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="orders.php">
+                                <i class="ri-shopping-bag-3-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Hardware Orders</span>
+                            </a>
+                        </li>
+                        <?php } ?>
+
+                        <li class="nav-item">
+                            <a class="nav-link menu-link" href="rewards.php">
+                                <i class="ri-award-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Performance &amp; Rewards</span>
+                            </a>
+                        </li>
+
+                        <?php if (has_perm('admin_chat', 'view')) { ?>
                         <li class="nav-item">
                             <a class="nav-link menu-link" href="admin_chat.php">
                                 <i class="ri-chat-voice-line"></i> <span style="font-family: 'Outfit', sans-serif !important;">Chat with Admin</span>
                             </a>
                         </li>
+                        <?php } ?>
 
                         <li class="menu-title"><i class="ri-more-fill"></i> <span data-key="t-components">Others</span></li>
                         <li class="nav-item">

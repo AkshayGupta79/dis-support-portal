@@ -190,6 +190,39 @@ $weekly_resolution_rate = $weekly_created > 0 ? round(($weekly_resolved / $weekl
                 </div>
             </div>
 
+            <!-- My Performance & Rewards Banner -->
+            <?php
+            $my_pts = 0;
+            $my_csat = 'N/A';
+            $pts_st = @$con->prepare("SELECT COALESCE(SUM(points), 0) AS pts FROM `manager_rewards_log` WHERE manager_id = ?");
+            if ($pts_st) {
+                $pts_st->bind_param("i", $u_user_id);
+                $pts_st->execute();
+                $my_pts = (int)($pts_st->get_result()->fetch_assoc()['pts'] ?? 0);
+                $pts_st->close();
+            }
+            $csat_st = @$con->prepare("SELECT AVG(csat_rating) AS avg_c FROM `ticket` WHERE (assigned_id = ? OR engineer_id = ?) AND csat_rating > 0");
+            if ($csat_st) {
+                $csat_st->bind_param("ii", $u_user_id, $u_user_id);
+                $csat_st->execute();
+                $c_row = $csat_st->get_result()->fetch_assoc();
+                if (!empty($c_row['avg_c'])) $my_csat = round((float)$c_row['avg_c'], 2) . ' / 5';
+                $csat_st->close();
+            }
+            ?>
+            <div class="card mb-4 border-warning border-opacity-25">
+                <div class="card-body py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <span class="avatar-title rounded-circle bg-warning-subtle text-warning fs-20" style="width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;"><i class="ri-award-line"></i></span>
+                        <div>
+                            <div class="fw-bold fs-14">My Performance &amp; Rewards</div>
+                            <div class="text-muted fs-12">Earned Points: <strong class="text-warning"><?php echo $my_pts; ?></strong> | CSAT Avg: <strong class="text-success"><?php echo $my_csat; ?></strong></div>
+                        </div>
+                    </div>
+                    <a href="rewards.php" class="btn btn-sm btn-warning">View Full Scorecard</a>
+                </div>
+            </div>
+
             <!-- Dashboard Split Layout -->
             <div class="row">
                 <!-- Recent Tickets -->

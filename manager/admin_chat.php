@@ -1,10 +1,13 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_perm('admin_chat', 'view');
+?>
 
 <?php
 $chat_ticket_id = 'AM_chat_' . $u_user_id;
 
 // Handle message submission
 if (isset($_POST['send_msg'])) {
+    require_perm('admin_chat', 'create', isset($_GET['ajax_post']));
     $message = isset($_POST['message']) ? trim($_POST['message']) : '';
     $attachment_html = '';
 

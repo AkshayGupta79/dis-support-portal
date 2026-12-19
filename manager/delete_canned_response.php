@@ -8,13 +8,16 @@ if (!isset($_SESSION['Manaits_ecom_b'])) {
 }
 
 $useremail = $_SESSION['Manaits_ecom_b'];
-$q = mysqli_query($con, "SELECT sno FROM `manager` WHERE email = '$useremail'");
+$q = mysqli_query($con, "SELECT sno, can_manage_teams FROM `manager` WHERE email = '" . mysqli_real_escape_string($con, $useremail) . "'");
 $juw = mysqli_fetch_assoc($q);
 if (!$juw) {
     echo json_encode(['success' => false, 'message' => 'Manager details not found']);
     exit;
 }
-$u_user_id = $juw['sno'];
+$u_user_id = (int)$juw['sno'];
+require_once __DIR__ . '/../includes/rbac_helper.php';
+$rbac_effective = resolve_manager_permissions($con, $u_user_id, (int)($juw['can_manage_teams'] ?? 0))['effective'];
+require_perm('tickets', 'edit', true);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $sno = isset($_POST['sno']) ? (int)$_POST['sno'] : 0;

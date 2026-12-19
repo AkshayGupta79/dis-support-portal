@@ -1,4 +1,6 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_perm('tickets', 'create');
+?>
 <?php
 // Get next ticket ID serial number
 $result = mysqli_query($con, "SELECT MAX(sno) as max_id FROM ticket");
@@ -6,27 +8,47 @@ $row = mysqli_fetch_assoc($result);
 $next_id = ($row['max_id'] ? $row['max_id'] : 0) + 1;
 // Handle form submission
 if(isset($_POST['add_ticket'])) {
-    $ticket_id = mysqli_real_escape_string($con, $_POST['ticket_id']);
-    $client_user_id = mysqli_real_escape_string($con, $_POST['client_user_id']);
-    $message = mysqli_real_escape_string($con, $_POST['message']);
-    $assigned_id = $u_user_id; // Assigned to the creating manager by default
-    // Insert ticket (status '1' means Assigned/Open)
-    mysqli_query($con, "INSERT INTO ticket (ticket_id, date, user_id, assigned_id, status) VALUES ('$ticket_id', NOW(), '$client_user_id', '$assigned_id', '1')");
-    $ticket_sno = (int)mysqli_insert_id($con);
+    verify_csrf();
+    $ticket_id = trim((string)($_POST['ticket_id'] ?? ''));
+    $client_user_id = (int)($_POST['client_user_id'] ?? 0);
+    $message = trim((string)($_POST['message'] ?? ''));
+    $assigned_id = $u_user_id; // Default to creating manager
+    if (has_perm('tickets', 'edit') && isset($_POST['assigned_id'])) {
+        $posted_assign = (int)$_POST['assigned_id'];
+        if ($posted_assign === -1 || $posted_assign === 0 || $posted_assign > 0) {
+            $assigned_id = $posted_assign;
+        }
+    }
+    $ticket_status = ($assigned_id === 0) ? '0' : '1';
+    $stmt_tkt = $con->prepare("INSERT INTO ticket (ticket_id, date, user_id, assigned_id, status) VALUES (?, NOW(), ?, ?, ?)");
+    $stmt_tkt->bind_param("siis", $ticket_id, $client_user_id, $assigned_id, $ticket_status);
+    $stmt_tkt->execute();
+    $ticket_sno = (int)$con->insert_id;
+    $stmt_tkt->close();
     if ($ticket_sno > 0 && function_exists('ensure_entity_arn')) {
-        $u_res = mysqli_query($con, "SELECT fname, lname FROM user WHERE sno = '$client_user_id'");
-        $u_row = $u_res ? mysqli_fetch_assoc($u_res) : null;
+        $u_stmt = $con->prepare("SELECT fname, lname FROM user WHERE sno = ?");
+        $u_stmt->bind_param("i", $client_user_id);
+        $u_stmt->execute();
+        $u_row = $u_stmt->get_result()->fetch_assoc();
+        $u_stmt->close();
         $client_name = $u_row ? trim($u_row['fname'] . ' ' . $u_row['lname']) : 'client';
         ensure_entity_arn($con, 'ticket', $ticket_sno, ['name' => $client_name, 'user_id' => $client_user_id]);
     }
 
     // Insert message into ticket history as a Manager entry
-    mysqli_query($con, "INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', '$u_user_id', '$ticket_id', '$message', NOW())");
-    $h1_sno = (int)mysqli_insert_id($con);
+    $stmt_hist = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+    $stmt_hist->bind_param("iss", $u_user_id, $ticket_id, $message);
+    $stmt_hist->execute();
+    $h1_sno = (int)$con->insert_id;
+    $stmt_hist->close();
     if ($h1_sno > 0 && function_exists('ensure_entity_arn')) {
         ensure_entity_arn($con, 'ticket_history', $h1_sno);
     }
 
+    // Notify assigned manager if assigned to someone else
+    if ($assigned_id > 0 && $assigned_id !== (int)$u_user_id) {
+        addNotification($con, 'Manager', $assigned_id, 'Ticket Assigned to You', "Manager " . $u_name . " created & assigned ticket $ticket_id to you.", "ticket_history.php?ticket_id=" . urlencode($ticket_id));
+    }
     // Notify the Client/User
     addNotification($con, 'User', $client_user_id, 'New Ticket Created by Manager', "Manager " . $u_name . " has created a support ticket ($ticket_id) for you.", "ticket_request.php");
     // Notify Admins
@@ -35,9 +57,11 @@ if(isset($_POST['add_ticket'])) {
         addNotification($con, 'Admin', $adm['sno'], 'New Manager Ticket Created', "Manager " . $u_name . " created ticket $ticket_id.", "ticket_history.php?ticket_id=" . urlencode($ticket_id));
     }
     echo "<script>window.location.href='ticket_request.php';</script>";
+    exit;
 }
 // Fetch all active clients/users
 $clients_q = mysqli_query($con, "SELECT sno, fname, lname, company_name FROM user WHERE status='1' ORDER BY fname ASC");
+$managers_q = mysqli_query($con, "SELECT sno, fname, lname FROM manager WHERE status='1' ORDER BY fname ASC, lname ASC");
 ?>
 <div class="main-content">
 <div class="page-content">
@@ -59,6 +83,7 @@ $clients_q = mysqli_query($con, "SELECT sno, fname, lname, company_name FROM use
                 </div>
                 <div class="card-body p-4">
                     <form method="POST">
+                        <?php echo csrf_field(); ?>
                         <div class="row">
                             <!-- Select Client/User -->
                             <div class="col-md-6 mb-3">
@@ -87,6 +112,24 @@ $clients_q = mysqli_query($con, "SELECT sno, fname, lname, company_name FROM use
                                 </div>
                             </div>
                         </div>
+                        <?php if (has_perm('tickets', 'edit')) { ?>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="assigned_id" class="form-label text-muted text-uppercase fw-semibold" style="font-size: 11px; letter-spacing: 0.6px;">Assign To (Self or Other Manager)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-end-0"><i class="ri-user-follow-line text-primary"></i></span>
+                                    <select name="assigned_id" id="assigned_id" class="form-select">
+                                        <option value="<?php echo (int)$u_user_id; ?>" selected>Myself (<?php echo htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8'); ?>)</option>
+                                        <option value="0">Unassigned (Open Queue)</option>
+                                        <option value="-1">Admin (System Administrator)</option>
+                                        <?php if ($managers_q) { while ($mg = mysqli_fetch_assoc($managers_q)) { if ((int)$mg['sno'] === (int)$u_user_id) continue; ?>
+                                            <option value="<?php echo (int)$mg['sno']; ?>"><?php echo htmlspecialchars(trim($mg['fname'] . ' ' . $mg['lname']), ENT_QUOTES, 'UTF-8'); ?></option>
+                                        <?php } } ?>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <?php } ?>
                         <div class="row">
                             <!-- Ticket Details / Concern -->
                             <div class="col-md-12 mb-4">

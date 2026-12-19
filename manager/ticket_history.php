@@ -1,6 +1,212 @@
-<?php include('header.php'); 
+<?php include('header.php');
+require_perm('tickets', 'view'); 
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
 
 $ticket_id = mysqli_real_escape_string($con,$_GET['ticket_id']);
+
+// 1. TRIAGE: ACCEPT TICKET
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['triage_accept'])) {
+    verify_csrf();
+    $st = $con->prepare("UPDATE `ticket` SET triage_status='accepted' WHERE ticket_id=?");
+    $st->bind_param("s", $ticket_id);
+    $st->execute();
+    $st->close();
+    $msg = "Ticket accepted by Manager " . $u_name . ".";
+    $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+    $hs->bind_param("iss", $u_user_id, $ticket_id, $msg);
+    $hs->execute();
+    $hs->close();
+    log_activity($con, 'Manager', $u_user_id, 'ticket_accepted', 'ticket', $ticket_id);
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// 2. TRIAGE: REJECT WITH MANDATORY REASON (AUTO-FLAG FOR REASSIGNMENT)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['triage_reject'])) {
+    verify_csrf();
+    $reason = trim((string)($_POST['reject_reason'] ?? ''));
+    if ($reason === '') {
+        echo "<script>alert('Rejection reason is mandatory.');window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+        exit;
+    }
+    $st = $con->prepare("UPDATE `ticket` SET triage_status='rejected', reject_reason=?, assigned_id=0, status='0' WHERE ticket_id=?");
+    $st->bind_param("ss", $reason, $ticket_id);
+    $st->execute();
+    $st->close();
+    $msg = "Ticket rejected by Manager " . $u_name . " (Reason: " . $reason . "). Flagged for reassignment.";
+    $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+    $hs->bind_param("iss", $u_user_id, $ticket_id, $msg);
+    $hs->execute();
+    $hs->close();
+    $admin_res = mysqli_query($con, "SELECT sno FROM `admin` WHERE status='0'");
+    while ($adm = mysqli_fetch_assoc($admin_res)) {
+        addNotification($con, 'Admin', $adm['sno'], 'Ticket Rejected & Needs Reassignment', "Manager $u_name rejected ticket $ticket_id: $reason", "ticket_request.php");
+    }
+    log_activity($con, 'Manager', $u_user_id, 'ticket_rejected', 'ticket', $ticket_id, null, ['reason' => $reason]);
+    echo "<script>window.location.href='ticket_request.php';</script>";
+    exit;
+}
+
+// 3. TRIAGE: ONLINE / CALL SOLVE
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['triage_online_solve'])) {
+    verify_csrf();
+    $r_reason = trim((string)($_POST['resolve_reason'] ?? ''));
+    $r_how = trim((string)($_POST['how_resolved'] ?? ''));
+    if ($r_reason === '' || $r_how === '') {
+        echo "<script>alert('Both Reason and How Resolved are required.');window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+        exit;
+    }
+    $st = $con->prepare("UPDATE `ticket` SET triage_status='online_solved', service_mode='Online', resolve_reason=?, how_resolved=?, status='2', call_type_id='8', closed_at=NOW() WHERE ticket_id=?");
+    $st->bind_param("sss", $r_reason, $r_how, $ticket_id);
+    $st->execute();
+    $st->close();
+    $tk_u = $con->prepare("SELECT user_id FROM `ticket` WHERE ticket_id=? LIMIT 1");
+    $tk_u->bind_param("s", $ticket_id);
+    $tk_u->execute();
+    $tk_row = $tk_u->get_result()->fetch_assoc();
+    $tk_u->close();
+    if ($tk_row) {
+        amc_deduct_call_on_close($con, (int)$tk_row['user_id'], $ticket_id);
+    }
+    $msg = "Resolved Online/Call by " . $u_name . " — Reason: " . $r_reason . " | Resolution: " . $r_how;
+    $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+    $hs->bind_param("iss", $u_user_id, $ticket_id, $msg);
+    $hs->execute();
+    $hs->close();
+    // Award reward points (+15 for Online Solve)
+    $rw = $con->prepare("INSERT INTO `manager_rewards_log` (manager_id, ticket_id, event_type, points, notes) VALUES (?, ?, 'online_solve', 15, ?)");
+    $rw_note = "Online/Call Solve: " . $ticket_id;
+    $rw->bind_param("iss", $u_user_id, $ticket_id, $rw_note);
+    $rw->execute();
+    $rw->close();
+    log_activity($con, 'Manager', $u_user_id, 'ticket_online_solved', 'ticket', $ticket_id, null, ['reason' => $r_reason, 'how_resolved' => $r_how]);
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// 4. TRIAGE: FIELD VISIT REQUIRED
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['triage_field_visit'])) {
+    verify_csrf();
+    $st = $con->prepare("UPDATE `ticket` SET triage_status='field_visit', service_mode='On-Site', field_visit_at=NOW() WHERE ticket_id=?");
+    $st->bind_param("s", $ticket_id);
+    $st->execute();
+    $st->close();
+    $fv_msg = "To resolve & analyze the concern, I have to go to the client location.";
+    $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+    $hs->bind_param("iss", $u_user_id, $ticket_id, $fv_msg);
+    $hs->execute();
+    $hs->close();
+    log_activity($con, 'Manager', $u_user_id, 'ticket_field_visit_started', 'ticket', $ticket_id);
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// 5. RAISE / VERIFY STRUCTURED SUB-QUERY
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['raise_ticket_query'])) {
+    verify_csrf();
+    $qtype = in_array($_POST['query_type'] ?? '', ['part_purchase', 'service_charge', 'repair_intake', 'courtesy_zero'], true) ? $_POST['query_type'] : 'service_charge';
+    $qamt = $qtype === 'courtesy_zero' ? 0.00 : (float)($_POST['query_amount'] ?? 0);
+    $qstat = $qtype === 'courtesy_zero' ? 'pending_quote' : ($qamt > 0 ? 'pending_payment' : 'pending_quote');
+    $qnotes = trim((string)($_POST['query_notes'] ?? ''));
+    if ($qtype === 'repair_intake' && $qnotes === '') {
+        $qnotes = 'Product taken for repair & diagnosis; updates will follow';
+    }
+    $raised_by = 'Manager: ' . $u_name;
+    $st = $con->prepare("INSERT INTO `ticket_queries` (ticket_id, query_type, amount, status, raised_by, notes) VALUES (?, ?, ?, ?, ?, ?)");
+    $st->bind_param("ssdsss", $ticket_id, $qtype, $qamt, $qstat, $raised_by, $qnotes);
+    $st->execute();
+    $qid = (int)$con->insert_id;
+    $st->close();
+    if ($qtype === 'repair_intake') {
+        $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+        $hs->bind_param("iss", $u_user_id, $ticket_id, $qnotes);
+        $hs->execute();
+        $hs->close();
+    }
+    log_activity($con, 'Manager', $u_user_id, 'ticket_query_raised', 'ticket_queries', $qid, null, ['ticket_id' => $ticket_id, 'query_type' => $qtype, 'amount' => $qamt]);
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['verify_ticket_query'])) {
+    verify_csrf();
+    require_perm('verify_payments', 'edit');
+    $qid = (int)($_POST['query_id'] ?? 0);
+    $qamt = (float)($_POST['query_amount'] ?? 0);
+    $qstat = in_array($_POST['query_status'] ?? '', ['pending_quote', 'pending_payment', 'paid', 'verified', 'courtesy_verified'], true) ? $_POST['query_status'] : 'verified';
+    if ($qid > 0) {
+        $st = $con->prepare("UPDATE `ticket_queries` SET amount=?, status=?, verified_by=? WHERE id=? AND ticket_id=?");
+        $st->bind_param("dsiis", $qamt, $qstat, $u_user_id, $qid, $ticket_id);
+        $st->execute();
+        $st->close();
+        log_activity($con, 'Manager', $u_user_id, 'ticket_query_verified', 'ticket_queries', $qid, null, ['amount' => $qamt, 'status' => $qstat]);
+    }
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+// 6. LINKED VENDOR TICKET CREATE & OK SIGNAL
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['create_vendor_ticket'])) {
+    verify_csrf();
+    require_perm('vendor_problems', 'edit');
+    $vt_vid = (int)($_POST['vendor_id'] ?? 0);
+    $vt_issue = trim((string)($_POST['issue_summary'] ?? ''));
+    $vt_eta = trim((string)($_POST['eta_date'] ?? ''));
+    $vt_cost = (float)($_POST['repair_cost'] ?? 0);
+    $eta_val = ($vt_eta !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $vt_eta)) ? $vt_eta : null;
+    if ($vt_vid > 0 && $vt_issue !== '') {
+        $st = $con->prepare("INSERT INTO `vendor_tickets` (ticket_id, vendor_id, issue_summary, eta_date, repair_cost, status, created_by) VALUES (?, ?, ?, ?, ?, 'assigned', ?)");
+        $st->bind_param("sissdi", $ticket_id, $vt_vid, $vt_issue, $eta_val, $vt_cost, $u_user_id);
+        $st->execute();
+        $vtid = (int)$con->insert_id;
+        $st->close();
+        log_activity($con, 'Manager', $u_user_id, 'vendor_ticket_created', 'vendor_tickets', $vtid, null, ['ticket_id' => $ticket_id, 'vendor_id' => $vt_vid]);
+    }
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_vendor_ok_signal'])) {
+    verify_csrf();
+    require_perm('vendor_problems', 'edit');
+    $vtid = (int)($_POST['vt_id'] ?? 0);
+    $new_st = in_array($_POST['vt_status'] ?? '', ['assigned', 'diagnosed_quoted', 'ok_signal_sent', 'in_repair', 'completed_sent_to_office', 'received_at_office'], true) ? $_POST['vt_status'] : 'ok_signal_sent';
+    if ($vtid > 0) {
+        $st = $con->prepare("UPDATE `vendor_tickets` SET status=? WHERE id=? AND ticket_id=?");
+        $st->bind_param("sis", $new_st, $vtid, $ticket_id);
+        $st->execute();
+        $st->close();
+        $ok_msg = "Vendor ticket #" . $vtid . " updated to: " . $new_st . " by " . $u_name . ".";
+        $hs = $con->prepare("INSERT INTO ticket_history (user_type, user_id, ticket_id, message, date_time) VALUES ('Manager', ?, ?, ?, NOW())");
+        $hs->bind_param("iss", $u_user_id, $ticket_id, $ok_msg);
+        $hs->execute();
+        $hs->close();
+        log_activity($con, 'Manager', $u_user_id, 'vendor_ticket_stage_updated', 'vendor_tickets', $vtid, null, ['status' => $new_st]);
+    }
+    echo "<script>window.location.href='ticket_history.php?ticket_id=" . urlencode($ticket_id) . "';</script>";
+    exit;
+}
+
+$mgr_ticket_queries = [];
+$tq_st = $con->prepare("SELECT * FROM `ticket_queries` WHERE ticket_id=? ORDER BY id DESC");
+if ($tq_st) {
+    $tq_st->bind_param("s", $ticket_id);
+    $tq_st->execute();
+    $tq_r = $tq_st->get_result();
+    while ($qr = $tq_r->fetch_assoc()) $mgr_ticket_queries[] = $qr;
+    $tq_st->close();
+}
+
+$mgr_vendor_tickets = [];
+$vt_st = $con->prepare("SELECT vt.*, a.name AS vendor_name FROM `vendor_tickets` vt LEFT JOIN `admin` a ON a.sno = vt.vendor_id WHERE vt.ticket_id=? ORDER BY vt.id DESC");
+if ($vt_st) {
+    $vt_st->bind_param("s", $ticket_id);
+    $vt_st->execute();
+    $vt_r = $vt_st->get_result();
+    while ($vr = $vt_r->fetch_assoc()) $mgr_vendor_tickets[] = $vr;
+    $vt_st->close();
+}
 
 // Fetch ticket owner details along with call type and team
 $tkt_owner_q = mysqli_query($con, "
@@ -96,6 +302,8 @@ if(isset($_POST['close_chat'])) {
 
     // Update ticket status to 2 (closed) and call_type_id to 8 (Closed Call)
     mysqli_query($con,"UPDATE ticket SET status='2', call_type_id='8', closed_at=NOW() WHERE ticket_id='$ticket_id'");
+    $amc_res = amc_deduct_call_on_close($con, (int)$close_client_id, $ticket_id);
+    log_activity($con, 'Manager', (int)$u_user_id, 'ticket_closed', 'ticket', $ticket_id, null, ['amc_deduction' => $amc_res]);
 
     // Notify client that ticket was closed
     addNotification($con, 'User', $close_client_id, 'Ticket Closed', "Your ticket $ticket_id has been marked as resolved and closed.", "ticket.php");
@@ -281,6 +489,24 @@ if(isset($_POST['send_problem_msg']))
         </form>
     </div>
 </div>
+<!-- TRIAGE ACTION BAR -->
+<div class="mt-2 pt-2 border-top d-flex flex-wrap align-items-center gap-2">
+    <span class="badge bg-info-subtle text-info fs-11">Triage: <?php echo htmlspecialchars($tkt_owner['triage_status'] ?? 'pending_accept', ENT_QUOTES, 'UTF-8'); ?></span>
+    <?php if (($tkt_owner['triage_status'] ?? 'pending_accept') === 'pending_accept'): ?>
+        <form method="POST" class="m-0">
+            <?php echo csrf_field(); ?>
+            <button type="submit" name="triage_accept" class="btn btn-sm btn-success"><i class="ri-check-line me-1"></i> Accept</button>
+        </form>
+        <button type="button" class="btn btn-sm btn-danger" data-bs-toggle="modal" data-bs-target="#rejectTriageModal"><i class="ri-close-line me-1"></i> Reject</button>
+    <?php endif; ?>
+    <?php if ((int)($tkt_owner['status'] ?? 0) !== 2): ?>
+        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#onlineSolveModal"><i class="ri-phone-find-line me-1"></i> Online / Call Solve</button>
+        <form method="POST" class="m-0" onsubmit="return confirm('Mark this ticket as Field Visit Required?');">
+            <?php echo csrf_field(); ?>
+            <button type="submit" name="triage_field_visit" class="btn btn-sm btn-warning"><i class="ri-map-pin-user-line me-1"></i> Field Visit Required</button>
+        </form>
+    <?php endif; ?>
+</div>
 </div>
 
 <div class="card-body chat-conversation-box" style="height:450px; overflow-y:auto;">
@@ -456,6 +682,117 @@ if(isset($_POST['send_problem_msg']))
         </div>
     </div>
     
+    <!-- STRUCTURED TICKET SUB-QUERIES -->
+    <div class="card mt-3">
+        <div class="card-header"><h5 class="mb-0 fs-14">Raise / Verify Sub-Queries</h5></div>
+        <div class="card-body">
+            <form method="POST" class="row g-2 mb-3 pb-2 border-bottom">
+                <?php echo csrf_field(); ?>
+                <div class="col-7">
+                    <select name="query_type" class="form-select form-select-sm">
+                        <option value="part_purchase">Part Purchase</option>
+                        <option value="service_charge">Service Charge</option>
+                        <option value="courtesy_zero">Courtesy (₹0)</option>
+                        <option value="repair_intake">Repair Intake</option>
+                    </select>
+                </div>
+                <div class="col-5">
+                    <input type="number" step="0.01" name="query_amount" class="form-control form-control-sm" value="0" placeholder="₹ Amount">
+                </div>
+                <div class="col-9">
+                    <input type="text" name="query_notes" class="form-control form-control-sm" placeholder="Part / service / intake notes...">
+                </div>
+                <div class="col-3">
+                    <button type="submit" name="raise_ticket_query" class="btn btn-sm btn-primary w-100">Raise</button>
+                </div>
+            </form>
+            <?php if (empty($mgr_ticket_queries)): ?>
+                <p class="text-muted fs-12 mb-0">No sub-queries on this ticket.</p>
+            <?php else: foreach ($mgr_ticket_queries as $tq): ?>
+                <div class="border rounded p-2 mb-2 bg-light-subtle fs-12">
+                    <div class="d-flex justify-content-between">
+                        <strong><?php echo htmlspecialchars($tq['query_type'], ENT_QUOTES, 'UTF-8'); ?> (₹<?php echo number_format((float)$tq['amount'], 2); ?>)</strong>
+                        <span class="badge bg-secondary-subtle text-dark"><?php echo htmlspecialchars($tq['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    </div>
+                    <?php if (!empty($tq['notes'])): ?><div class="text-muted fs-11 mt-1"><?php echo htmlspecialchars($tq['notes'], ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
+                    <?php if (has_perm('verify_payments', 'edit')): ?>
+                        <form method="POST" class="row g-1 mt-1">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="query_id" value="<?php echo (int)$tq['id']; ?>">
+                            <div class="col-4"><input type="number" step="0.01" name="query_amount" class="form-control form-control-sm" value="<?php echo htmlspecialchars((string)$tq['amount'], ENT_QUOTES, 'UTF-8'); ?>"></div>
+                            <div class="col-5">
+                                <select name="query_status" class="form-select form-select-sm">
+                                    <?php foreach (['pending_quote', 'pending_payment', 'paid', 'verified', 'courtesy_verified'] as $qs): ?>
+                                        <option value="<?php echo $qs; ?>" <?php echo $tq['status'] === $qs ? 'selected' : ''; ?>><?php echo $qs; ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="col-3"><button type="submit" name="verify_ticket_query" class="btn btn-sm btn-success w-100">Verify</button></div>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; endif; ?>
+        </div>
+    </div>
+
+    <!-- LINKED VENDOR TICKETS & OK SIGNAL -->
+    <?php if (!empty($mgr_vendor_tickets) || has_perm('vendor_problems', 'view')): ?>
+    <?php
+    $mgr_vendors_list = [];
+    $mvq = mysqli_query($con, "SELECT sno, name FROM `admin` WHERE sno != 1 AND status = '1' ORDER BY name ASC");
+    if ($mvq) { while ($mvr = mysqli_fetch_assoc($mvq)) $mgr_vendors_list[] = $mvr; }
+    ?>
+    <div class="card mt-3">
+        <div class="card-header"><h5 class="mb-0 fs-14">Linked Vendor Tickets &amp; OK Signal</h5></div>
+        <div class="card-body">
+            <?php if (has_perm('vendor_problems', 'edit')): ?>
+            <form method="POST" class="row g-1 mb-3 pb-2 border-bottom">
+                <?php echo csrf_field(); ?>
+                <div class="col-6">
+                    <select name="vendor_id" class="form-select form-select-sm" required>
+                        <option value="">-- Vendor --</option>
+                        <?php foreach ($mgr_vendors_list as $mvl): ?>
+                            <option value="<?php echo (int)$mvl['sno']; ?>"><?php echo htmlspecialchars($mvl['name'], ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-6"><input type="date" name="eta_date" class="form-control form-control-sm" title="ETA"></div>
+                <div class="col-9"><input type="text" name="issue_summary" class="form-control form-control-sm" required placeholder="Vendor repair issue..."></div>
+                <div class="col-3"><button type="submit" name="create_vendor_ticket" class="btn btn-sm btn-primary w-100">Link</button></div>
+            </form>
+            <?php endif; ?>
+            <?php if (empty($mgr_vendor_tickets)): ?>
+                <p class="text-muted fs-12 mb-0">No linked vendor tickets.</p>
+            <?php else: foreach ($mgr_vendor_tickets as $vt): ?>
+                <div class="border rounded p-2 mb-2 fs-12">
+                    <div class="d-flex justify-content-between">
+                        <strong>#<?php echo (int)$vt['id']; ?> — <?php echo htmlspecialchars($vt['vendor_name'] ?? 'Vendor', ENT_QUOTES, 'UTF-8'); ?></strong>
+                        <span class="badge bg-info-subtle text-info"><?php echo htmlspecialchars($vt['status'], ENT_QUOTES, 'UTF-8'); ?></span>
+                    </div>
+                    <div class="text-muted fs-11 my-1">
+                        <?php echo htmlspecialchars($vt['issue_summary'], ENT_QUOTES, 'UTF-8'); ?> | Cost: ₹<?php echo number_format((float)$vt['repair_cost'], 2); ?>
+                        <?php if (!empty($vt['quote_file'])): ?>
+                            | <a href="../img/<?php echo urlencode($vt['quote_file']); ?>" target="_blank" rel="noopener noreferrer" class="text-primary fw-semibold">View Quote</a>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (has_perm('vendor_problems', 'edit')): ?>
+                    <form method="POST" class="d-flex gap-1 mt-1">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="vt_id" value="<?php echo (int)$vt['id']; ?>">
+                        <select name="vt_status" class="form-select form-select-sm">
+                            <?php foreach (['assigned', 'diagnosed_quoted', 'ok_signal_sent', 'in_repair', 'completed_sent_to_office', 'received_at_office'] as $vs): ?>
+                                <option value="<?php echo $vs; ?>" <?php echo $vt['status'] === $vs ? 'selected' : ''; ?>><?php echo $vs; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit" name="send_vendor_ok_signal" class="btn btn-sm btn-warning text-nowrap">Update / OK Signal</button>
+                    </form>
+                    <?php endif; ?>
+                </div>
+            <?php endforeach; endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <!-- PROBLEMS (ACCORDION) -->
     <div class="card mt-3">
         <div class="card-header">
@@ -826,4 +1163,46 @@ document.addEventListener('DOMContentLoaded', function() {
     </div>
 </div>
 </div>
+</div>
+
+<!-- REJECT TRIAGE MODAL -->
+<div class="modal fade" id="rejectTriageModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" class="modal-content">
+            <?php echo csrf_field(); ?>
+            <div class="modal-header"><h5 class="modal-title">Reject Ticket (Mandatory Reason)</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <label class="form-label">Why are you rejecting this ticket? <span class="text-danger">*</span></label>
+                <textarea name="reject_reason" class="form-control" rows="3" required placeholder="Ticket will be flagged for reassignment..."></textarea>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" name="triage_reject" class="btn btn-danger">Reject &amp; Flag for Reassignment</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ONLINE / CALL SOLVE MODAL -->
+<div class="modal fade" id="onlineSolveModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" class="modal-content">
+            <?php echo csrf_field(); ?>
+            <div class="modal-header"><h5 class="modal-title">Online / Call Solve</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Issue / Root Reason <span class="text-danger">*</span></label>
+                    <textarea name="resolve_reason" class="form-control" rows="2" required placeholder="What caused the issue?"></textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">How Resolved <span class="text-danger">*</span></label>
+                    <textarea name="how_resolved" class="form-control" rows="3" required placeholder="Steps taken over call / remote session..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" name="triage_online_solve" class="btn btn-primary">Mark Resolved &amp; Close</button>
+            </div>
+        </form>
+    </div>
 </div>

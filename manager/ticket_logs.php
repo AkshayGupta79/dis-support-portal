@@ -1,4 +1,6 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_perm('tickets', 'view');
+?>
 
 <?php
 // FETCH all tickets with client details

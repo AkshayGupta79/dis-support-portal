@@ -126,12 +126,18 @@ function upload_product_image($file_array, $target_dir = '../img/') {
 }
 
 // INSERT / UPDATE PRODUCT
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
+
 if (isset($_POST['save_product'])) {
     $sno = trim($_POST['sno']);
-    $name = mysqli_real_escape_string($con, trim($_POST['name']));
-    $price = mysqli_real_escape_string($con, trim($_POST['price']));
-    $detail = mysqli_real_escape_string($con, trim($_POST['detail']));
+    $name = trim((string)($_POST['name'] ?? ''));
+    $price = trim((string)($_POST['price'] ?? '0'));
+    $detail = trim((string)($_POST['detail'] ?? ''));
     $availability = isset($_POST['availability']) ? intval($_POST['availability']) : 1;
+    $category = trim((string)($_POST['category'] ?? 'Other'));
+    $stock_qty = max(0, (int)($_POST['stock_qty'] ?? 0));
+    $is_ecom = isset($_POST['is_ecommerce_visible']) ? 1 : 0;
 
     // IMAGE UPLOAD HANDLING
     $image = "";
@@ -144,35 +150,38 @@ if (isset($_POST['save_product'])) {
         $image = $upload['filename'];
     }
 
+    $admin_id = (int)($u_user_id ?? 1);
     if (empty($sno)) {
         // ADD NEW PRODUCT
-        $stmt = $con->prepare("INSERT INTO `product` (`name`, `image`, `price`, `detail`, `availability`) VALUES (?, ?, ?, ?, ?)");
-        $stmt->bind_param("ssssi", $name, $image, $price, $detail, $availability);
+        $stmt = $con->prepare("INSERT INTO `product` (`name`, `image`, `price`, `detail`, `availability`, `category`, `stock_qty`, `is_ecommerce_visible`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->bind_param("ssssisii", $name, $image, $price, $detail, $availability, $category, $stock_qty, $is_ecom);
         $stmt->execute();
         $new_pid = (int)$con->insert_id;
         $stmt->close();
         if ($new_pid > 0 && function_exists('ensure_entity_arn')) {
             ensure_entity_arn($con, 'product', $new_pid, ['name' => $name]);
         }
+        log_activity($con, 'Admin', $admin_id, 'product_created', 'product', $new_pid, null, ['name' => $name, 'category' => $category, 'stock_qty' => $stock_qty]);
         echo "<script>window.location.href='product.php?success=add';</script>";
     } else {
         // EDIT EXISTING PRODUCT
         if (!empty($image)) {
-            $old_q = mysqli_query($con, "SELECT `image` FROM `product` WHERE `sno`='$sno'");
+            $old_q = mysqli_query($con, "SELECT `image` FROM `product` WHERE `sno`=" . (int)$sno);
             if ($old_row = mysqli_fetch_assoc($old_q)) {
                 $old_img = $old_row['image'];
                 if (!empty($old_img) && file_exists('../img/' . $old_img)) {
                     @unlink('../img/' . $old_img);
                 }
             }
-            $stmt = $con->prepare("UPDATE `product` SET `name`=?, `image`=?, `price`=?, `detail`=?, `availability`=? WHERE `sno`=?");
-            $stmt->bind_param("ssssii", $name, $image, $price, $detail, $availability, $sno);
+            $stmt = $con->prepare("UPDATE `product` SET `name`=?, `image`=?, `price`=?, `detail`=?, `availability`=?, `category`=?, `stock_qty`=?, `is_ecommerce_visible`=? WHERE `sno`=?");
+            $stmt->bind_param("ssssisiii", $name, $image, $price, $detail, $availability, $category, $stock_qty, $is_ecom, $sno);
         } else {
-            $stmt = $con->prepare("UPDATE `product` SET `name`=?, `price`=?, `detail`=?, `availability`=? WHERE `sno`=?");
-            $stmt->bind_param("sssii", $name, $price, $detail, $availability, $sno);
+            $stmt = $con->prepare("UPDATE `product` SET `name`=?, `price`=?, `detail`=?, `availability`=?, `category`=?, `stock_qty`=?, `is_ecommerce_visible`=? WHERE `sno`=?");
+            $stmt->bind_param("sssisiii", $name, $price, $detail, $availability, $category, $stock_qty, $is_ecom, $sno);
         }
         $stmt->execute();
         $stmt->close();
+        log_activity($con, 'Admin', $admin_id, 'product_updated', 'product', (int)$sno, null, ['name' => $name, 'category' => $category, 'stock_qty' => $stock_qty]);
         echo "<script>window.location.href='product.php?success=update';</script>";
     }
     exit();
@@ -383,6 +392,9 @@ if ($availability_filter === '1') {
                                                 </td>
                                                 <td>
                                                     <h6 class="mb-0 fw-bold text-dark"><?php echo htmlspecialchars($row['name']); ?></h6>
+                                                    <span class="badge bg-info-subtle text-info fs-11"><?php echo htmlspecialchars($row['category'] ?? 'Other'); ?></span>
+                                                    <span class="badge bg-light text-dark border fs-11">Stock: <?php echo (int)($row['stock_qty'] ?? 0); ?></span>
+                                                    <?php if (!empty($row['is_ecommerce_visible'])): ?><span class="badge bg-success-subtle text-success fs-11">Storefront</span><?php endif; ?>
                                                 </td>
                                                 <td>
                                                     <span class="text-success fw-bold fs-15">₹<?php echo number_format($row['price'], 2); ?></span>
@@ -470,6 +482,28 @@ if ($availability_filter === '1') {
                         </div>
                     </div>
 
+                    <!-- HARDWARE E-COMMERCE FIELDS -->
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label fw-semibold text-muted fs-13">Category</label>
+                            <select name="category" id="product_category" class="form-select">
+                                <?php foreach (['CCTV', 'RAM', 'SSD', 'Laptop', 'Keyboard', 'Mouse', 'Stand', 'Other'] as $cat_opt): ?>
+                                    <option value="<?php echo $cat_opt; ?>"><?php echo $cat_opt; ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold text-muted fs-13">Stock Qty</label>
+                            <input type="number" name="stock_qty" id="product_stock_qty" class="form-control" min="0" value="0">
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check mb-2">
+                                <input class="form-check-input" type="checkbox" name="is_ecommerce_visible" id="product_ecom" value="1" checked>
+                                <label class="form-check-label fs-12" for="product_ecom">Storefront</label>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- DETAIL -->
                     <div class="mb-3">
                         <label for="product_detail" class="form-label fw-semibold text-muted fs-13">Product Details / Specifications</label>
@@ -506,6 +540,9 @@ function openAddModal() {
     document.getElementById("product_name").value = "";
     document.getElementById("product_price").value = "";
     document.getElementById("product_detail").value = "";
+    document.getElementById("product_category").value = "Other";
+    document.getElementById("product_stock_qty").value = "0";
+    document.getElementById("product_ecom").checked = true;
     document.getElementById("product_image").value = "";
     document.getElementById("image_info").innerText = "JPEG, JPG, PNG, GIF up to 25MB (auto-compressed for fast performance).";
     
@@ -521,6 +558,9 @@ function openEditModal(productData) {
     document.getElementById("product_name").value = productData.name;
     document.getElementById("product_price").value = productData.price;
     document.getElementById("product_detail").value = productData.detail;
+    document.getElementById("product_category").value = productData.category || "Other";
+    document.getElementById("product_stock_qty").value = productData.stock_qty || 0;
+    document.getElementById("product_ecom").checked = (parseInt(productData.is_ecommerce_visible || 0) === 1);
     document.getElementById("product_image").value = "";
     document.getElementById("image_info").innerText = "Leave empty to keep the current image.";
 

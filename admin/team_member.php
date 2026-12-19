@@ -1,4 +1,6 @@
 <?php include('header.php'); 
+require_once __DIR__ . '/../includes/rbac_helper.php';
+rbac_ensure_seeded($con);
 
 $team_id = isset($_GET['team_id']) ? intval($_GET['team_id']) : 0;
 if($team_id <= 0) {
@@ -45,8 +47,13 @@ $avail_managers_q = $avail_stmt->get_result();
 // ADD OR UPDATE MEMBER
 if(isset($_POST['save_member']))
 {
+    verify_csrf();
     $member_row_id          = isset($_POST['member_row_id']) ? intval($_POST['member_row_id']) : 0;
     $manager_id             = isset($_POST['manager_id']) ? intval($_POST['manager_id']) : 0;
+    $manager_ids            = array_values(array_unique(array_filter(array_map('intval', $_POST['manager_ids'] ?? []), fn($v) => $v > 0)));
+    if ($manager_id > 0 && empty($manager_ids)) {
+        $manager_ids = [$manager_id];
+    }
     $role                   = trim($_POST['role'] ?? 'field_engineer');
     $can_diagnose           = isset($_POST['can_diagnose']) ? 1 : 0;
     $can_assign_tickets     = isset($_POST['can_assign_tickets']) ? 1 : 0;
@@ -58,9 +65,9 @@ if(isset($_POST['save_member']))
 
     if($member_row_id == 0) 
     {
-        // Add new member
-        if($manager_id <= 0) {
-            echo "<script>alert('Please select a manager to add.');window.location.href='team_member.php?team_id=$team_id';</script>";
+        // Add one or multiple managers
+        if(empty($manager_ids)) {
+            echo "<script>alert('Please select at least one manager to add.');window.location.href='team_member.php?team_id=$team_id';</script>";
             exit;
         }
 
@@ -69,14 +76,15 @@ if(isset($_POST['save_member']))
             (team_id, manager_id, role, can_diagnose, can_assign_tickets, can_manage_vendors, can_approve_quotations, can_manage_teams, can_view_reports, can_create_tickets, status, joined_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())
         ");
-        $ins_stmt->bind_param("iisiiiiiii", $team_id, $manager_id, $role, $can_diagnose, $can_assign_tickets, $can_manage_vendors, $can_approve_quotations, $can_manage_teams, $can_view_reports, $can_create_tickets);
-        $ins_stmt->execute();
-        $new_tmid = (int)$con->insert_id;
-        $ins_stmt->close();
-
-        if($new_tmid > 0 && function_exists('ensure_entity_arn')) {
-            ensure_entity_arn($con, 'team_member', $new_tmid, ['role' => $role]);
+        foreach ($manager_ids as $mid_add) {
+            $ins_stmt->bind_param("iisiiiiiii", $team_id, $mid_add, $role, $can_diagnose, $can_assign_tickets, $can_manage_vendors, $can_approve_quotations, $can_manage_teams, $can_view_reports, $can_create_tickets);
+            $ins_stmt->execute();
+            $new_tmid = (int)$con->insert_id;
+            if($new_tmid > 0 && function_exists('ensure_entity_arn')) {
+                ensure_entity_arn($con, 'team_member', $new_tmid, ['role' => $role]);
+            }
         }
+        $ins_stmt->close();
     }
     else
     {
@@ -203,6 +211,10 @@ if(isset($_GET['remove_member_id']))
                                 </td>
                                 <td><?php echo date('d-M-Y', strtotime($mem['joined_at'])); ?></td>
                                 <td style="text-align: center;">
+                                    <!-- Direct & Inline Privileges -->
+                                    <a class="btn btn-sm btn-primary" href="manager_privileges.php?manager_id=<?php echo (int)$mem['manager_id']; ?>" title="Direct &amp; Inline Privileges">
+                                        <i class="ri-shield-user-line"></i>
+                                    </a>
                                     <!-- Edit Permissions -->
                                     <button class="btn btn-sm btn-info" onclick='openEditMemberModal(<?php echo json_encode($mem); ?>)'>
                                         <i class="ri-edit-line"></i>
@@ -230,17 +242,17 @@ if(isset($_GET['remove_member_id']))
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <div class="modal-content">
             <form method="POST">
+                <?php echo csrf_field(); ?>
                 <input type="hidden" name="member_row_id" id="modal_member_row_id" value="0">
                 <div class="modal-header">
                     <h5 class="modal-title" id="memberModalLabel">Add Member to Team</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <!-- Manager Selection (Visible only when adding) -->
+                    <!-- Manager Selection (Visible only when adding; multiple allowed) -->
                     <div class="mb-3" id="manager_select_group">
-                        <label for="modal_manager_id" class="form-label">Select Manager / Staff Member <span class="text-danger">*</span></label>
-                        <select class="form-select" id="modal_manager_id" name="manager_id">
-                            <option value="">-- Choose Manager --</option>
+                        <label for="modal_manager_ids" class="form-label">Select Manager(s) / Staff Member(s) <span class="text-danger">*</span></label>
+                        <select class="form-select" id="modal_manager_ids" name="manager_ids[]" multiple size="5">
                             <?php 
                             mysqli_data_seek($avail_managers_q, 0);
                             while($av = $avail_managers_q->fetch_assoc()) { 
@@ -248,6 +260,7 @@ if(isset($_GET['remove_member_id']))
                                 <option value="<?php echo $av['sno']; ?>"><?php echo htmlspecialchars($av['fname'] . ' ' . $av['lname'] . ' (' . $av['email'] . ')', ENT_QUOTES, 'UTF-8'); ?></option>
                             <?php } ?>
                         </select>
+                        <div class="form-text fs-11">Hold Ctrl/Cmd (or tap) to select multiple managers at once.</div>
                     </div>
 
                     <!-- Role Dropdown -->

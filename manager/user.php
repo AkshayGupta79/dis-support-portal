@@ -1,4 +1,6 @@
-<?php include('header.php'); ?>
+<?php include('header.php'); 
+require_perm('users', 'view');
+?>
 
 <?php
 // FETCH COUNTS & USERS BASED ON TYPE FILTER
@@ -24,9 +26,12 @@ if ($type_filter == 'direct_user') {
     $page_title = "Manage All Users";
 }
 
-// INSERT ONLY
+// INSERT / UPDATE USER
 if(isset($_POST['save_user']))
 {
+    verify_csrf();
+    $edit_uid = isset($_POST['user_sno']) ? (int)$_POST['user_sno'] : 0;
+    require_perm('users', $edit_uid === 0 ? 'create' : 'edit');
     $type = trim($_POST['type']);
     $fname = trim($_POST['fname']);
     $lname = trim($_POST['lname']);
@@ -45,18 +50,48 @@ if(isset($_POST['save_user']))
     $amc = trim($_POST['amc']);
     $other = trim($_POST['other']);
 
-    $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-    $stmt = $con->prepare("INSERT INTO user (type, fname, lname, email, mobile, password, address, company_name, company_address, amc, other, status, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '1', NOW())");
-    $stmt->bind_param("sssssssssss", $type, $fname, $lname, $email, $mobile, $hashed_pwd, $address, $company_name, $company_address, $amc, $other);
-    $stmt->execute();
-    $new_uid = (int)$con->insert_id;
-    if ($new_uid > 0 && function_exists('ensure_entity_arn')) {
-        $full_name = trim($fname . ' ' . $lname);
-        ensure_entity_arn($con, 'user', $new_uid, ['name' => $full_name]);
+    if ($edit_uid === 0) {
+        $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
+        $stmt = $con->prepare("INSERT INTO user (type, fname, lname, email, mobile, password, address, company_name, company_address, amc, other, status, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '1', NOW())");
+        $stmt->bind_param("sssssssssss", $type, $fname, $lname, $email, $mobile, $hashed_pwd, $address, $company_name, $company_address, $amc, $other);
+        $stmt->execute();
+        $new_uid = (int)$con->insert_id;
+        $stmt->close();
+        if ($new_uid > 0 && function_exists('ensure_entity_arn')) {
+            $full_name = trim($fname . ' ' . $lname);
+            ensure_entity_arn($con, 'user', $new_uid, ['name' => $full_name]);
+        }
+    } else {
+        if ($password !== '') {
+            $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
+            $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, password=?, address=?, company_name=?, company_address=?, amc=?, other=? WHERE sno=?");
+            $stmt->bind_param("sssssssssssi", $type, $fname, $lname, $email, $mobile, $hashed_pwd, $address, $company_name, $company_address, $amc, $other, $edit_uid);
+        } else {
+            $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_name=?, company_address=?, amc=?, other=? WHERE sno=?");
+            $stmt->bind_param("ssssssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_name, $company_address, $amc, $other, $edit_uid);
+        }
+        $stmt->execute();
+        $stmt->close();
     }
 
     $redirect_url = ($type == 'company_user') ? 'user.php?type=company_user' : 'user.php?type=direct_user';
     echo "<script>window.location.href='$redirect_url';</script>";
+    exit;
+}
+
+// DELETE USER (POST + CSRF)
+if (isset($_POST['delete_user_id'])) {
+    verify_csrf();
+    require_perm('users', 'delete');
+    $del_id = (int)$_POST['delete_user_id'];
+    if ($del_id > 0) {
+        $stmt = $con->prepare("DELETE FROM user WHERE sno=?");
+        $stmt->bind_param("i", $del_id);
+        $stmt->execute();
+        $stmt->close();
+    }
+    echo "<script>window.location.href='user.php';</script>";
+    exit;
 }
 ?>
 
@@ -67,9 +102,11 @@ if(isset($_POST['save_user']))
 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
     <h4 class="mb-0"><?php echo $page_title; ?></h4>
     <!-- ADD BUTTON -->
+    <?php if (has_perm('users', 'create')) { ?>
     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#userModal" onclick="openAddModal()">
         <i class="ri-add-line me-1 align-middle"></i> Add User
     </button>
+    <?php } ?>
 </div>
 
 <!-- NAV TABS FOR USER TYPES -->
@@ -109,7 +146,6 @@ if(isset($_POST['save_user']))
 <th>Last Name</th>
 <th>Email</th>
 <th>Mobile</th>
-<th>Password</th>
 <th>Address</th>
 <?php if ($type_filter != 'direct_user'): ?>
 <th>Company Name</th>
@@ -128,11 +164,23 @@ $i = 1;
 while($row = mysqli_fetch_array($cat))
 {
     $status = $row['status'];
+$safe_row = $row;
+unset($safe_row['password']);
 ?>
 
 <tr>
 <td>
-    <a class="btn btn-sm btn-soft-primary" href="javascript:void(0);" onclick="openViewModal(<?php echo h(json_encode($row)); ?>)">View</a>
+    <a class="btn btn-sm btn-soft-primary" href="javascript:void(0);" onclick="openViewModal(<?php echo h(json_encode($safe_row)); ?>)">View</a>
+    <?php if (has_perm('users', 'edit')) { ?>
+        <button type="button" class="btn btn-sm btn-info" onclick="openEditUserModal(<?php echo h(json_encode($safe_row)); ?>)">Edit</button>
+    <?php } ?>
+    <?php if (has_perm('users', 'delete')) { ?>
+        <form method="POST" class="d-inline" onsubmit="return confirm('Delete this user?');">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="delete_user_id" value="<?php echo (int)$row['sno']; ?>">
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+        </form>
+    <?php } ?>
 </td>
 <td><?php echo $i++; ?></td>
 <td>
@@ -146,7 +194,6 @@ while($row = mysqli_fetch_array($cat))
 <td><?php echo htmlspecialchars($row['lname']); ?></td>
 <td><?php echo htmlspecialchars($row['email']); ?></td>
 <td><?php echo htmlspecialchars($row['mobile']); ?></td>
-<td><?php echo htmlspecialchars($row['password']); ?></td>
 <td>
     <?php if(!empty($row['address'])) { ?>
         <a href="https://www.google.com/maps/search/?api=1&query=<?php echo urlencode($row['address']); ?>" target="_blank" class="text-primary">
@@ -199,6 +246,8 @@ data-bs-dismiss="modal">
 </div>
 
 <div class="modal-body">
+<?php echo csrf_field(); ?>
+<input type="hidden" name="user_sno" id="user_sno" value="0">
 
 <!-- USER TYPE HIDDEN INPUT & TOGGLE BUTTON GROUP -->
 <input type="hidden" name="type" id="type" value="direct_user">
@@ -365,8 +414,10 @@ document.addEventListener('DOMContentLoaded', function() {
 function openAddModal()
 {
     document.getElementById('modalTitle').innerText = "Add User";
+    document.getElementById('user_sno').value = '0';
+    document.getElementById('password').required = true;
 
-    var activeType = '<?php echo $type_filter; ?>';
+    var activeType = '<?php echo htmlspecialchars($type_filter, ENT_QUOTES, 'UTF-8'); ?>';
     if (activeType === 'company_user') {
         document.getElementById('type').value = 'company_user';
     } else {
@@ -387,6 +438,26 @@ function openAddModal()
     document.getElementById('other').value = '';
 
     toggleCompanyFields();
+}
+
+function openEditUserModal(u)
+{
+    document.getElementById('modalTitle').innerText = "Edit User";
+    document.getElementById('user_sno').value = u.sno;
+    document.getElementById('type').value = u.type || 'direct_user';
+    toggleCompanyFields();
+    document.getElementById('fname').value = u.fname || '';
+    document.getElementById('lname').value = u.lname || '';
+    document.getElementById('email').value = u.email || '';
+    document.getElementById('mobile').value = u.mobile || '';
+    document.getElementById('password').value = '';
+    document.getElementById('password').required = false;
+    document.getElementById('address').value = u.address || '';
+    document.getElementById('company_name').value = u.company_name || '';
+    document.getElementById('company_address').value = u.company_address || '';
+    document.getElementById('amc').value = u.amc || '';
+    document.getElementById('other').value = u.other || '';
+    new bootstrap.Modal(document.getElementById('userModal')).show();
 }
 
 function openViewModal(userData) {

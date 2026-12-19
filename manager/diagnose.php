@@ -1,4 +1,7 @@
-<?php include('header.php'); 
+<?php include('header.php');
+require_perm('diagnosis', 'view'); 
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
 
 $ticket_id = isset($_GET['ticket_id']) ? trim($_GET['ticket_id']) : '';
 if(empty($ticket_id)) {
@@ -27,8 +30,8 @@ if(!$ticket) {
     exit;
 }
 
-// Permission check: logged-in manager must have can_diagnose or be assigned to this ticket
-if(empty($my_permissions['can_diagnose']) && (int)$ticket['assigned_id'] !== $u_user_id && (int)$ticket['engineer_id'] !== $u_user_id) {
+// Permission check: logged-in manager must have diagnosis create/edit permission or be assigned to this ticket
+if(!has_perm('diagnosis', 'create') && !has_perm('diagnosis', 'edit') && (int)$ticket['assigned_id'] !== $u_user_id && (int)$ticket['engineer_id'] !== $u_user_id) {
     echo "<div class='main-content'><div class='page-content'><div class='container-fluid'><div class='alert alert-danger'>Access Denied: You do not have field diagnostic permissions for this call.</div></div></div></div>";
     include('footer.php');
     exit;
@@ -60,6 +63,7 @@ if(isset($_POST['submit_diagnosis']))
     $error_description  = trim($_POST['error_description'] ?? '');
     $resolution_notes   = trim($_POST['resolution_notes'] ?? '');
     $outcome            = trim($_POST['outcome'] ?? 'resolved'); // 'resolved' or 'parts_required'
+    $hardware_category  = trim((string)($_POST['hardware_category'] ?? 'Other'));
     $parts_description  = trim($_POST['parts_description'] ?? '');
     $estimated_cost     = floatval($_POST['estimated_cost'] ?? 0.00);
     $selected_vendor_id = intval($_POST['vendor_id'] ?? 0);
@@ -73,13 +77,21 @@ if(isset($_POST['submit_diagnosis']))
         // 1. Insert Diagnosis Record
         $d_stmt = $con->prepare("
             INSERT INTO `diagnosis` 
-            (ticket_id, diagnosed_by, diagnosis_notes, error_description, resolution_notes, parts_required, parts_description, estimated_cost, status, diagnosed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+            (ticket_id, diagnosed_by, hardware_category, diagnosis_notes, error_description, resolution_notes, parts_required, parts_description, estimated_cost, status, diagnosed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
         ");
-        $d_stmt->bind_param("sisssisds", $ticket_id, $u_user_id, $diagnosis_notes, $error_description, $resolution_notes, $parts_required, $parts_description, $estimated_cost, $diag_status);
+        $d_stmt->bind_param("sissssisds", $ticket_id, $u_user_id, $hardware_category, $diagnosis_notes, $error_description, $resolution_notes, $parts_required, $parts_description, $estimated_cost, $diag_status);
         $d_stmt->execute();
         $new_diag_id = (int)$con->insert_id;
         $d_stmt->close();
+
+        // Award reward points (+10 for diagnosis) & log activity
+        $rw = $con->prepare("INSERT INTO `manager_rewards_log` (manager_id, ticket_id, event_type, points, notes) VALUES (?, ?, 'diagnosis_submitted', 10, ?)");
+        $rw_note = "Diagnosis (" . $hardware_category . ") for " . $ticket_id;
+        $rw->bind_param("iss", $u_user_id, $ticket_id, $rw_note);
+        $rw->execute();
+        $rw->close();
+        log_activity($con, 'Manager', $u_user_id, 'diagnosis_submitted', 'diagnosis', $new_diag_id, null, ['ticket_id' => $ticket_id, 'hardware_category' => $hardware_category, 'outcome' => $outcome]);
 
         if($new_diag_id > 0 && function_exists('ensure_entity_arn')) {
             ensure_entity_arn($con, 'diagnosis', $new_diag_id, ['ticket_id' => $ticket_id]);
@@ -311,6 +323,16 @@ if(isset($_POST['submit_diagnosis']))
                 <div class="card-body p-4">
                     <form method="POST" enctype="multipart/form-data">
                         
+                        <!-- Hardware Category -->
+                        <div class="mb-3">
+                            <label for="hardware_category" class="form-label fw-semibold">Hardware Category</label>
+                            <select name="hardware_category" id="hardware_category" class="form-select">
+                                <?php foreach (['RAM', 'SSD', 'CCTV', 'Laptop', 'Keyboard', 'Mouse', 'Stand', 'Other'] as $hc): ?>
+                                    <option value="<?php echo $hc; ?>"><?php echo $hc; ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+
                         <!-- Symptoms / Initial Error -->
                         <div class="mb-3">
                             <label for="error_description" class="form-label fw-semibold">Symptoms Observed / Error Codes</label>

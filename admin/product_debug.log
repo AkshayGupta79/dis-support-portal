@@ -1,0 +1,8 @@
+[2026-12-19 21:46:48] METHOD=POST | CONTENT_TYPE=application/x-www-form-urlencoded | CONTENT_LENGTH=158
+  POST_KEYS=save_product,sno,name,price,category,stock_qty,is_ecommerce_visible,availability,detail | FILES_KEYS= | POST_COUNT=9 | RAW_INPUT_LEN=158
+  FULL_POST={"save_product":"1","sno":"","name":"QA NVMe SSD 1TB 1797713207","price":"4999","category":"SSD","stock_qty":"10","is_ecommerce_visible":"1","availability":"1","detail":"High speed Gen4 NVMe SSD"}
+
+[2026-12-19 21:47:33] METHOD=HEAD | CONTENT_TYPE=N/A | CONTENT_LENGTH=N/A
+  POST_KEYS= | FILES_KEYS= | POST_COUNT=0 | RAW_INPUT_LEN=0
+  FULL_POST=[]
+

@@ -1,4 +1,35 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_once __DIR__ . '/../includes/rbac_helper.php';
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
+
+// Fetch Company Groups for dropdown
+$company_groups = [];
+$cg_q = @mysqli_query($con, "SELECT id, company_name, company_address FROM `company_groups` WHERE status = 1 ORDER BY company_name ASC");
+if ($cg_q) {
+    while ($cg = mysqli_fetch_assoc($cg_q)) {
+        $company_groups[] = $cg;
+    }
+}
+
+// KYC VERIFICATION (Admin-Only)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['kyc_verify_action'])) {
+    verify_csrf();
+    $k_uid = (int)($_POST['kyc_user_id'] ?? 0);
+    $k_act = ($_POST['kyc_verify_action'] ?? '') === 'verified' ? 'verified' : 'rejected';
+    $admin_id = (int)($u_user_id ?? 1);
+    if ($k_uid > 0) {
+        $kst = $con->prepare("UPDATE `user` SET kyc_status = ?, kyc_verified_by = ?, kyc_verified_at = NOW() WHERE sno = ?");
+        $kst->bind_param("sii", $k_act, $admin_id, $k_uid);
+        $kst->execute();
+        $kst->close();
+        log_activity($con, 'Admin', $admin_id, 'user_kyc_' . $k_act, 'user', $k_uid, null, ['kyc_status' => $k_act]);
+    }
+    $redirect_type = $_GET['type'] ?? 'all';
+    echo "<script>window.location.href='user.php?type=" . urlencode($redirect_type) . "';</script>";
+    exit;
+}
+?>
 
 <?php
 // FETCH COUNTS & USERS BASED ON TYPE FILTER
@@ -27,6 +58,7 @@ if ($type_filter == 'direct_user') {
 // INSERT + UPDATE
 if(isset($_POST['save_user']))
 {
+    verify_csrf();
     $id = trim($_POST['user_id']);
 
     $type = trim($_POST['type']);
@@ -42,38 +74,95 @@ if(isset($_POST['save_user']))
 
     // NEW FIELDS
     $address = trim($_POST['address']);
+    $company_group_id = isset($_POST['company_group_id']) && (int)$_POST['company_group_id'] > 0 ? (int)$_POST['company_group_id'] : null;
     $company_name = trim($_POST['company_name']);
     $company_address = trim($_POST['company_address']);
     $amc = trim($_POST['amc']);
     $other = trim($_POST['other']);
+    $reference_name = trim((string)($_POST['reference_name'] ?? ''));
+    $kyc_doc_type = trim((string)($_POST['kyc_doc_type'] ?? ''));
+    $kyc_doc_number = trim((string)($_POST['kyc_doc_number'] ?? ''));
 
+    // Auto-create / link company_groups for company_user
+    if ($type === 'company_user' && $company_group_id === null && $company_name !== '') {
+        $cg_chk = $con->prepare("SELECT id FROM `company_groups` WHERE company_name = ? LIMIT 1");
+        $cg_chk->bind_param("s", $company_name);
+        $cg_chk->execute();
+        $cg_row = $cg_chk->get_result()->fetch_assoc();
+        $cg_chk->close();
+        if ($cg_row) {
+            $company_group_id = (int)$cg_row['id'];
+        } else {
+            $cg_ins = $con->prepare("INSERT INTO `company_groups` (company_name, company_address, status) VALUES (?, ?, 1)");
+            $cg_ins->bind_param("ss", $company_name, $company_address);
+            $cg_ins->execute();
+            $company_group_id = (int)$con->insert_id;
+            $cg_ins->close();
+        }
+    }
+
+    // Secure KYC Upload (extension + finfo_file MIME check; no SVG)
+    $kyc_doc_file = null;
+    if (!empty($_FILES['kyc_doc_file']['name']) && is_uploaded_file($_FILES['kyc_doc_file']['tmp_name'])) {
+        $ext = strtolower(pathinfo($_FILES['kyc_doc_file']['name'], PATHINFO_EXTENSION));
+        $allowed_ext = ['jpg', 'jpeg', 'png', 'pdf'];
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $mime = $finfo ? finfo_file($finfo, $_FILES['kyc_doc_file']['tmp_name']) : '';
+        if ($finfo) finfo_close($finfo);
+        $allowed_mime = ['image/jpeg', 'image/png', 'application/pdf'];
+        if (in_array($ext, $allowed_ext, true) && in_array($mime, $allowed_mime, true) && $_FILES['kyc_doc_file']['size'] <= 5242880) {
+            $kyc_doc_file = 'kyc_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            move_uploaded_file($_FILES['kyc_doc_file']['tmp_name'], __DIR__ . '/../img/' . $kyc_doc_file);
+        } else {
+            die("<script>alert('Invalid KYC file. Allowed: JPG, PNG, PDF up to 5MB.');window.location.href='$url_file_name';</script>");
+        }
+    }
+
+    $admin_id = (int)($u_user_id ?? 1);
     if($id == '')
     {
         $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $con->prepare("INSERT INTO user (type, fname, lname, email, mobile, password, address, company_name, company_address, amc, other, status, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '1', NOW())");
-        $stmt->bind_param("sssssssssss", $type, $fname, $lname, $email, $mobile, $hashed_pwd, $address, $company_name, $company_address, $amc, $other);
+        $stmt = $con->prepare("INSERT INTO user (type, fname, lname, email, mobile, password, address, company_group_id, company_name, company_address, amc, other, reference_name, kyc_doc_type, kyc_doc_number, kyc_doc_file, status, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '1', NOW())");
+        $stmt->bind_param("sssssssissssssss", $type, $fname, $lname, $email, $mobile, $hashed_pwd, $address, $company_group_id, $company_name, $company_address, $amc, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file);
         $stmt->execute();
         $new_uid = (int)$con->insert_id;
+        $stmt->close();
         if ($new_uid > 0 && function_exists('ensure_entity_arn')) {
             $full_name = trim($fname . ' ' . $lname);
             ensure_entity_arn($con, 'user', $new_uid, ['name' => $full_name]);
         }
+        log_activity($con, 'Admin', $admin_id, 'user_created', 'user', $new_uid, null, ['type' => $type, 'email' => $email, 'company_name' => $company_name]);
     }
     else
     {
-        if(!empty($password)) {
-            $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-            $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_name=?, company_address=?, amc=?, other=?, password=? WHERE sno=?");
-            $stmt->bind_param("sssssssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_name, $company_address, $amc, $other, $hashed_pwd, $id);
+        $uid_int = (int)$id;
+        if ($kyc_doc_file !== null) {
+            if(!empty($password)) {
+                $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
+                $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_group_id=?, company_name=?, company_address=?, amc=?, other=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, kyc_doc_file=?, password=? WHERE sno=?");
+                $stmt->bind_param("ssssssisssssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_group_id, $company_name, $company_address, $amc, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file, $hashed_pwd, $uid_int);
+            } else {
+                $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_group_id=?, company_name=?, company_address=?, amc=?, other=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, kyc_doc_file=? WHERE sno=?");
+                $stmt->bind_param("ssssssissssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_group_id, $company_name, $company_address, $amc, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file, $uid_int);
+            }
         } else {
-            $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_name=?, company_address=?, amc=?, other=? WHERE sno=?");
-            $stmt->bind_param("ssssssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_name, $company_address, $amc, $other, $id);
+            if(!empty($password)) {
+                $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
+                $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_group_id=?, company_name=?, company_address=?, amc=?, other=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, password=? WHERE sno=?");
+                $stmt->bind_param("ssssssissssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_group_id, $company_name, $company_address, $amc, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $hashed_pwd, $uid_int);
+            } else {
+                $stmt = $con->prepare("UPDATE user SET type=?, fname=?, lname=?, email=?, mobile=?, address=?, company_group_id=?, company_name=?, company_address=?, amc=?, other=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=? WHERE sno=?");
+                $stmt->bind_param("ssssssisssssssi", $type, $fname, $lname, $email, $mobile, $address, $company_group_id, $company_name, $company_address, $amc, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $uid_int);
+            }
         }
         $stmt->execute();
+        $stmt->close();
+        log_activity($con, 'Admin', $admin_id, 'user_updated', 'user', $uid_int, null, ['type' => $type, 'email' => $email]);
     }
 
     $redirect_url = ($type == 'company_user') ? 'user.php?type=company_user' : 'user.php?type=direct_user';
     echo "<script>window.location.href='$redirect_url';</script>";
+    exit;
 }
 
 // BLOCK / UNBLOCK
@@ -161,6 +250,7 @@ if(isset($_GET['did']))
 <th>AMC</th>
 <th>Other</th>
 <?php endif; ?>
+<th>Reference &amp; KYC</th>
 <th>Date</th>
 </tr>
 </thead>
@@ -249,11 +339,11 @@ Delete
 <td><?php echo htmlspecialchars($row['lname']); ?></td>
 <td><?php echo htmlspecialchars($row['email']); ?></td>
 <td><?php echo htmlspecialchars($row['mobile']); ?></td>
-<td><?php echo htmlspecialchars($row['password']); ?></td>
+<td>••••••</td>
 
 <td>
     <?php if(!empty($row['address'])) { ?>
-        <a href="https://www.google.com/maps/search/?api=1&query=<?php echo urlencode($row['address']); ?>" target="_blank" class="text-primary">
+        <a href="https://www.google.com/maps/search/?api=1&query=<?php echo urlencode($row['address']); ?>" target="_blank" rel="noopener noreferrer" class="text-primary">
             <?php echo htmlspecialchars($row['address']); ?> <i class="ri-map-pin-line align-middle ms-1"></i>
         </a>
     <?php } else { echo '-'; } ?>
@@ -270,6 +360,29 @@ Delete
 <td><?php echo htmlspecialchars($row['amc'] ?: '-'); ?></td>
 <td><?php echo htmlspecialchars($row['other'] ?: '-'); ?></td>
 <?php endif; ?>
+
+<td>
+    <?php if (!empty($row['reference_name'])): ?>
+        <div class="fs-11 text-muted">Ref: <?php echo htmlspecialchars($row['reference_name'], ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php endif; ?>
+    <?php $kst = $row['kyc_status'] ?? 'pending'; ?>
+    <span class="badge <?php echo $kst === 'verified' ? 'bg-success' : ($kst === 'rejected' ? 'bg-danger' : 'bg-warning text-dark'); ?>">
+        KYC: <?php echo strtoupper(htmlspecialchars($kst, ENT_QUOTES, 'UTF-8')); ?>
+    </span>
+    <?php if (!empty($row['kyc_doc_type'])): ?>
+        <div class="fs-11"><?php echo htmlspecialchars($row['kyc_doc_type'] . ': ' . ($row['kyc_doc_number'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php endif; ?>
+    <?php if (!empty($row['kyc_doc_file'])): ?>
+        <a href="../img/<?php echo urlencode($row['kyc_doc_file']); ?>" target="_blank" rel="noopener noreferrer" class="fs-11 text-primary">View Doc</a>
+    <?php endif; ?>
+    <?php if ($kst !== 'verified'): ?>
+        <form method="POST" class="d-inline ms-1">
+            <?php echo csrf_field(); ?>
+            <input type="hidden" name="kyc_user_id" value="<?php echo (int)$row['sno']; ?>">
+            <button type="submit" name="kyc_verify_action" value="verified" class="btn btn-xs btn-success py-0 px-1 fs-11">Verify</button>
+        </form>
+    <?php endif; ?>
+</td>
 
 <td><?php echo $row['date']; ?></td>
 
@@ -297,7 +410,8 @@ Delete
 
 <div class="modal-dialog">
 
-<form method="POST">
+<form method="POST" enctype="multipart/form-data">
+<?php echo csrf_field(); ?>
 
 <div class="modal-content">
 
@@ -444,6 +558,24 @@ name="other"
 id="other"
 class="form-control mb-2"
 placeholder="Other (Optional)">
+
+<!-- DIRECT USER REFERENCE & KYC -->
+<hr class="my-2">
+<div class="fw-semibold fs-12 mb-2 text-primary">Reference &amp; KYC Verification (PAN / Aadhaar)</div>
+<input type="text" name="reference_name" id="reference_name" class="form-control mb-2" placeholder="Reference Name (for Direct Users)">
+<div class="row g-2 mb-2">
+    <div class="col-5">
+        <select name="kyc_doc_type" id="kyc_doc_type" class="form-select">
+            <option value="">-- KYC Doc --</option>
+            <option value="PAN Card">PAN Card</option>
+            <option value="Aadhaar">Aadhaar</option>
+        </select>
+    </div>
+    <div class="col-7">
+        <input type="text" name="kyc_doc_number" id="kyc_doc_number" class="form-control" placeholder="PAN / Aadhaar Number">
+    </div>
+</div>
+<input type="file" name="kyc_doc_file" class="form-control mb-2" accept=".jpg,.jpeg,.png,.pdf">
 
 
 </div>

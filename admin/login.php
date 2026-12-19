@@ -1,5 +1,6 @@
 <?php
 include('config.php');
+require_once __DIR__ . '/../includes/activity_helper.php';
 
 $error_msg = "";
 
@@ -29,12 +30,15 @@ if (isset($_POST['login'])) {
 
             if ($pwd_correct) {
                 $_SESSION['ADMINits_ecom_b'] = $email;
+                log_activity($con, 'Admin', (int)$row['sno'], 'login_success', 'admin', (int)$row['sno'], null, ['email' => $email]);
                 header("Location: index.php");
                 exit();
             } else {
+                log_activity($con, 'Admin', (int)$row['sno'], 'login_failed', 'admin', (int)$row['sno'], null, ['email' => $email, 'reason' => 'wrong_password']);
                 $error_msg = "Invalid email or password. Please try again.";
             }
         } else {
+            log_activity($con, 'Admin', 0, 'login_failed', 'admin', 0, null, ['email' => $email, 'reason' => 'unknown_email']);
             $error_msg = "Invalid email or password. Please try again.";
         }
     }
@@ -46,6 +50,9 @@ if (isset($_POST['login'])) {
     <meta charset="utf-8" />
     <title>Admin Login | DIS Support Platform</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/png" href="../img/logo.png">
+    <link rel="apple-touch-icon" href="../img/logo.png">
+    <meta property="og:image" content="https://support.disjaipur.com/img/logo.png">
     
     <script src="assets/js/layout.js"></script>
     <link href="assets/css/bootstrap.min.css" rel="stylesheet" type="text/css" />

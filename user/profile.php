@@ -1,5 +1,15 @@
 
-<?php include('header.php'); ?> 
+<?php include('header.php');
+require_once __DIR__ . '/../includes/activity_helper.php';
+core_ensure_schema($con);
+
+// Fetch user's KYC, Reference & Company Group / shared AMC info
+$u_extra_st = $con->prepare("SELECT u.reference_name, u.kyc_doc_type, u.kyc_doc_number, u.kyc_doc_file, u.kyc_status, u.company_group_id, cg.company_name AS cg_name FROM `user` u LEFT JOIN `company_groups` cg ON cg.id = u.company_group_id WHERE u.sno = ? LIMIT 1");
+$u_extra_st->bind_param("i", $u_user_id);
+$u_extra_st->execute();
+$u_extra = $u_extra_st->get_result()->fetch_assoc() ?: [];
+$u_extra_st->close();
+?>
 
 <?php 
 if(isset($_POST['save'])) {
@@ -16,6 +26,24 @@ if(isset($_POST['save'])) {
     $company_name = trim($_POST['company_name'] ?? '');
     $company_address = trim($_POST['company_address'] ?? '');
     $other = trim($_POST['other'] ?? '');
+    $reference_name = trim((string)($_POST['reference_name'] ?? ''));
+    $kyc_doc_type = in_array($_POST['kyc_doc_type'] ?? '', ['PAN Card', 'Aadhaar'], true) ? $_POST['kyc_doc_type'] : '';
+    $kyc_doc_number = trim((string)($_POST['kyc_doc_number'] ?? ''));
+
+    if (!empty($_FILES['kyc_doc_file']['name']) && is_uploaded_file($_FILES['kyc_doc_file']['tmp_name'])) {
+        $ext = strtolower(pathinfo($_FILES['kyc_doc_file']['name'], PATHINFO_EXTENSION));
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $mime = $finfo ? finfo_file($finfo, $_FILES['kyc_doc_file']['tmp_name']) : '';
+        if ($finfo) finfo_close($finfo);
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'pdf'], true) && in_array($mime, ['image/jpeg', 'image/png', 'application/pdf'], true) && $_FILES['kyc_doc_file']['size'] <= 5242880) {
+            $kyc_file = 'kyc_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            move_uploaded_file($_FILES['kyc_doc_file']['tmp_name'], __DIR__ . '/../img/' . $kyc_file);
+            $kst = $con->prepare("UPDATE `user` SET kyc_doc_file=?, kyc_status='pending' WHERE sno=?");
+            $kst->bind_param("si", $kyc_file, $u_user_id);
+            $kst->execute();
+            $kst->close();
+        }
+    }
 
     // Handle image upload if exists
     if(isset($_FILES['profile_image']) && $_FILES['profile_image']['name'] != '') {
@@ -32,13 +60,16 @@ if(isset($_POST['save'])) {
     // Update other user details (AMC is Admin/Manager controlled — never client-editable)
     if (!empty($password)) {
         $hashed_pwd = password_hash($password, PASSWORD_DEFAULT);
-        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, other=?, fname=?, lname=?, password=?, mobile=? WHERE `sno` = ?");
-        $stmt->bind_param("ssssssssi", $address, $company_name, $company_address, $other, $fname, $lname, $hashed_pwd, $mobile, $u_user_id);
+        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, other=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, fname=?, lname=?, password=?, mobile=? WHERE `sno` = ?");
+        $stmt->bind_param("sssssssssssi", $address, $company_name, $company_address, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $fname, $lname, $hashed_pwd, $mobile, $u_user_id);
     } else {
-        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, other=?, fname=?, lname=?, mobile=? WHERE `sno` = ?");
-        $stmt->bind_param("sssssssi", $address, $company_name, $company_address, $other, $fname, $lname, $mobile, $u_user_id);
+        $stmt = $con->prepare("UPDATE `user` SET address=?, company_name=?, company_address=?, other=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, fname=?, lname=?, mobile=? WHERE `sno` = ?");
+        $stmt->bind_param("ssssssssssi", $address, $company_name, $company_address, $other, $reference_name, $kyc_doc_type, $kyc_doc_number, $fname, $lname, $mobile, $u_user_id);
     }
     $run = $stmt->execute();
+    if ($run) {
+        log_activity($con, 'User', $u_user_id, 'user_profile_updated', 'user', $u_user_id);
+    }
 
     if($run){
         echo "<script>alert('Profile Updated Successfully');window.location.href='$url_file_name';</script>";
@@ -197,8 +228,33 @@ if(isset($_POST['save'])) {
                                                         <div>
                                                             <label class="form-label">AMC / Service Plan</label>
                                                             <input type="text" class="form-control bg-light" value="<?php echo htmlspecialchars(!empty($u_amc) ? $u_amc : 'Non-AMC', ENT_QUOTES, 'UTF-8'); ?>" readonly>
-                                                            <small class="text-muted">Managed by Support / Admin</small>
+                                                            <small class="text-muted">Managed by Support / Admin <?php if (!empty($u_extra['cg_name'])) echo '| Company Pool: ' . htmlspecialchars($u_extra['cg_name'], ENT_QUOTES, 'UTF-8'); ?></small>
                                                         </div>
+                                                    </div>
+
+                                                    <!-- REFERENCE & KYC VERIFICATION -->
+                                                    <div class="col-lg-6">
+                                                        <label class="form-label">Reference Name</label>
+                                                        <input type="text" class="form-control" name="reference_name" value="<?php echo htmlspecialchars((string)($u_extra['reference_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Reference Name">
+                                                    </div>
+                                                    <div class="col-lg-4">
+                                                        <label class="form-label">KYC Document Type
+                                                            <?php $kst = $u_extra['kyc_status'] ?? 'pending'; ?>
+                                                            <span class="badge <?php echo $kst === 'verified' ? 'bg-success' : ($kst === 'rejected' ? 'bg-danger' : 'bg-warning text-dark'); ?>"><?php echo strtoupper(htmlspecialchars($kst, ENT_QUOTES, 'UTF-8')); ?></span>
+                                                        </label>
+                                                        <select name="kyc_doc_type" class="form-select">
+                                                            <option value="">-- Select --</option>
+                                                            <option value="PAN Card" <?php echo ($u_extra['kyc_doc_type'] ?? '') === 'PAN Card' ? 'selected' : ''; ?>>PAN Card</option>
+                                                            <option value="Aadhaar" <?php echo ($u_extra['kyc_doc_type'] ?? '') === 'Aadhaar' ? 'selected' : ''; ?>>Aadhaar</option>
+                                                        </select>
+                                                    </div>
+                                                    <div class="col-lg-4">
+                                                        <label class="form-label">KYC ID Number</label>
+                                                        <input type="text" class="form-control" name="kyc_doc_number" value="<?php echo htmlspecialchars((string)($u_extra['kyc_doc_number'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="PAN / Aadhaar No.">
+                                                    </div>
+                                                    <div class="col-lg-4">
+                                                        <label class="form-label">Upload KYC (JPG/PNG/PDF)</label>
+                                                        <input type="file" class="form-control" name="kyc_doc_file" accept=".jpg,.jpeg,.png,.pdf">
                                                     </div>
                                                     
                                                     <!-- OTHER -->

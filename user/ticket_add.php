@@ -1,4 +1,29 @@
-<?php include('header.php'); ?>
+<?php include('header.php');
+require_once __DIR__ . '/../includes/activity_helper.php';
+require_once __DIR__ . '/../includes/whatsapp_helper.php';
+core_ensure_schema($con);
+
+// Check active AMC subscription (personal or Company Group pool)
+$amc_sub = null;
+$amc_st = $con->prepare("
+    SELECT s.*, p.plan_name
+    FROM `user_amc_subscriptions` s
+    INNER JOIN `amc_plans` p ON p.id = s.plan_id
+    LEFT JOIN `user` u ON u.sno = s.user_id
+    LEFT JOIN `user` me ON me.sno = ?
+    WHERE s.status = 'active' AND s.valid_till >= CURDATE()
+      AND (s.user_id = ? OR (me.company_group_id IS NOT NULL AND u.company_group_id = me.company_group_id))
+    ORDER BY s.valid_till DESC, s.id DESC LIMIT 1
+");
+if ($amc_st) {
+    $amc_st->bind_param("ii", $u_user_id, $u_user_id);
+    $amc_st->execute();
+    $amc_sub = $amc_st->get_result()->fetch_assoc();
+    $amc_st->close();
+}
+$amc_remaining = $amc_sub ? max(0, (int)$amc_sub['total_calls'] - (int)$amc_sub['used_calls']) : 0;
+$amc_active = ($amc_sub !== null && $amc_remaining > 0);
+?>
 
 <?php
 function generateTicketID($con, $fullName) {
@@ -68,10 +93,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_ticket'])) {
     $device_brand = substr(trim((string)($_POST['device_brand'] ?? '')), 0, 100);
     $device_model = substr(trim((string)($_POST['device_model'] ?? '')), 0, 100);
     $device_serial = substr(trim((string)($_POST['device_serial'] ?? '')), 0, 100);
-    $service_mode = strtoupper(trim((string)($_POST['service_mode'] ?? 'ON_SITE')));
-    if (!in_array($service_mode, ['ON_SITE', 'CARRY_IN', 'PICKUP'], true)) {
-        $service_mode = 'ON_SITE';
+    $service_mode = trim((string)($_POST['service_mode'] ?? 'On-Site'));
+    if (!in_array($service_mode, ['Online', 'Call', 'On-Site', 'AMC'], true)) {
+        $service_mode = 'On-Site';
     }
+    $call_billing_type = trim((string)($_POST['call_billing_type'] ?? ($amc_active ? 'AMC' : 'Chargeable')));
+    $mode_rates = ['Online' => 299.00, 'Call' => 199.00, 'On-Site' => 599.00, 'AMC' => 0.00];
+    $non_amc_charge = ($call_billing_type === 'AMC' && $amc_active) || $call_billing_type === 'Other (Without Charge)' ? 0.00 : ($mode_rates[$service_mode] ?? 599.00);
     $priority = strtoupper(trim((string)($_POST['priority'] ?? 'NORMAL')));
     if (!in_array($priority, ['LOW', 'NORMAL', 'HIGH', 'URGENT'], true)) {
         $priority = 'NORMAL';
@@ -105,10 +133,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_ticket'])) {
         try {
             $date_now = date('Y-m-d H:i:s');
             $ins = $con->prepare("
-                INSERT INTO ticket (ticket_id, date, user_id, status, call_type_id, priority, hardware_category, service_mode, fault_photo, device_brand, device_model, device_serial, updated_at)
-                VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, NOW())
+                INSERT INTO ticket (ticket_id, date, user_id, status, call_type_id, priority, hardware_category, service_mode, non_amc_charge, fault_photo, device_brand, device_model, device_serial, updated_at)
+                VALUES (?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
             ");
-            $ins->bind_param("ssisssssss", $ticket_id, $date_now, $u_user_id, $priority, $hardware_category, $service_mode, $fault_photo, $device_brand, $device_model, $device_serial);
+            $ins->bind_param("ssisssdssss", $ticket_id, $date_now, $u_user_id, $priority, $hardware_category, $service_mode, $non_amc_charge, $fault_photo, $device_brand, $device_model, $device_serial);
             $ins->execute();
             $ticket_sno = (int)$con->insert_id;
             $ins->close();
@@ -183,6 +211,17 @@ $categories = ['Laptop', 'Desktop', 'Printer', 'CCTV / NVR', 'Server', 'Network 
                 <div class="card-body p-4">
                     <form method="POST" enctype="multipart/form-data">
                         <input type="hidden" name="csrf_token" value="<?php echo $csrf; ?>">
+                        <?php if ($amc_active): ?>
+                            <div class="alert alert-success d-flex justify-content-between align-items-center py-2 mb-3">
+                                <span><i class="ri-vip-crown-line me-1"></i> <strong>Active AMC:</strong> <?php echo htmlspecialchars($amc_sub['plan_name'], ENT_QUOTES, 'UTF-8'); ?> — <strong><?php echo $amc_remaining; ?> / <?php echo (int)$amc_sub['total_calls']; ?> Calls Left</strong> (Scope: <?php echo htmlspecialchars($amc_sub['product_scope'], ENT_QUOTES, 'UTF-8'); ?>)</span>
+                                <a href="amc_plans.php" class="btn btn-sm btn-outline-success">View AMC</a>
+                            </div>
+                        <?php else: ?>
+                            <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 mb-3">
+                                <span><i class="ri-alert-line me-1"></i> <strong>No Active AMC / 0 Calls Left:</strong> Pay-Per-Call charges apply (Online ₹299 / Call ₹199 / On-Site ₹599), or renew your AMC plan.</span>
+                                <a href="amc_plans.php" class="btn btn-sm btn-warning">Purchase / Renew AMC</a>
+                            </div>
+                        <?php endif; ?>
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label for="ticket_id" class="form-label text-muted text-uppercase fw-semibold" style="font-size: 11px;">Ticket ID</label>
@@ -232,11 +271,21 @@ $categories = ['Laptop', 'Desktop', 'Printer', 'CCTV / NVR', 'Server', 'Network 
 
                         <div class="row">
                             <div class="col-md-4 mb-3">
+                                <label class="form-label">Call Type *</label>
+                                <select name="call_billing_type" class="form-select" required>
+                                    <?php if ($amc_active): ?><option value="AMC" selected>AMC (0 Charge — Uses 1 AMC Call)</option><?php endif; ?>
+                                    <option value="Non-AMC (Yearly)">Non-AMC (Yearly)</option>
+                                    <option value="Chargeable" <?php echo !$amc_active ? 'selected' : ''; ?>>Chargeable (Pay-Per-Call)</option>
+                                    <option value="Other (Without Charge)">Other (Without Charge)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4 mb-3">
                                 <label class="form-label">Service Mode *</label>
                                 <select name="service_mode" class="form-select" required>
-                                    <option value="ON_SITE">On-Site Engineer Visit</option>
-                                    <option value="CARRY_IN">Carry-In to Service Center</option>
-                                    <option value="PICKUP">Pickup &amp; Drop</option>
+                                    <option value="Online">Online (₹299 Non-AMC)</option>
+                                    <option value="Call">Call Support (₹199 Non-AMC)</option>
+                                    <option value="On-Site" selected>On-Site Engineer Visit (₹599 Non-AMC)</option>
+                                    <?php if ($amc_active): ?><option value="AMC">AMC Covered Visit (₹0)</option><?php endif; ?>
                                 </select>
                             </div>
                             <div class="col-md-4 mb-3">

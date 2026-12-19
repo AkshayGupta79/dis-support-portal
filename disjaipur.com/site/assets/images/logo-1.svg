@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" fill="none" class="dis-brand-logo">
+  <!-- Signal Arcs above I -->
+  <g class="wifi-arcs" transform="translate(94, 6)">
+    <!-- Small inner arc -->
+    <circle cx="9" cy="18" r="3.5" fill="#F59E0B"/>
+    <!-- Middle arc -->
+    <path d="M 2 11 A 10 10 0 0 1 16 11" stroke="#F59E0B" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <!-- Outer arc -->
+    <path d="M -4 4 A 18 18 0 0 1 22 4" stroke="#F97316" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+  </g>
+  <!-- Letter D -->
+  <text x="32" y="52" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="900" fill="currentColor" letter-spacing="-1">D</text>
+  <!-- Letter I stem -->
+  <text x="96" y="52" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="900" fill="currentColor" letter-spacing="-1">I</text>
+  <!-- Letter S -->
+  <text x="120" y="52" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="900" fill="currentColor" letter-spacing="-1">S</text>
+  <!-- Subtitle -->
+  <text x="34" y="62" font-family="'Inter', sans-serif" font-size="8.5" font-weight="700" fill="#94A3B8" letter-spacing="2.8">DATA INTEGRATED SOLUTIONS</text>
+</svg>

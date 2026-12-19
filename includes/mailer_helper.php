@@ -252,3 +252,26 @@ if (!function_exists('send_ticket_event_email')) {
         ];
     }
 }
+
+if (!function_exists('send_custom_notification_email')) {
+    /**
+     * Generic transactional email hook for AMC, Sub-Queries, Vendor Flow, and E-Commerce Orders.
+     */
+    function send_custom_notification_email(string $recipient_email, string $subject, string $html_body, string $sender_email = 'support@disjaipur.com', string $sender_name = 'DIS-Ticket Operations'): bool
+    {
+        if (!filter_var($recipient_email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+        $headers = [
+            'MIME-Version: 1.0',
+            'Content-type: text/html; charset=UTF-8',
+            'From: ' . $sender_name . ' <' . $sender_email . '>',
+            'Reply-To: ' . $sender_email,
+        ];
+        try {
+            return @mail($recipient_email, $subject, $html_body, implode("\r\n", $headers));
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+}
