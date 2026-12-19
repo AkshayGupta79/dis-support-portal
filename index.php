@@ -68,7 +68,8 @@ if ($prod_query) {
     <!-- Stylesheets -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="assets/css/dis-theme.css?v=1" rel="stylesheet" type="text/css" />
 
     <style>
         :root {
@@ -91,7 +92,7 @@ if ($prod_query) {
         }
 
         h1, h2, h3, h4, h5, h6, .brand-font {
-            font-family: 'Outfit', sans-serif;
+            font-family: 'Plus Jakarta Sans', sans-serif;
         }
 
         /* Navbar */
@@ -521,14 +522,16 @@ if ($prod_query) {
                                     : 'img/logo.png';
                     ?>
                         <div class="col-sm-6 col-lg-4">
-                            <div class="service-card">
-                                <img src="<?php echo $img_path; ?>" alt="<?php echo htmlspecialchars($srv['name']); ?>" class="service-img" onerror="this.onerror=null; this.src='img/logo.png';">
+                            <div class="service-card card">
+                                <div class="dis-product-img-wrap">
+                                    <img src="<?php echo $img_path; ?>" alt="<?php echo htmlspecialchars($srv['name']); ?>" onerror="this.onerror=null; this.src='img/logo.png';">
+                                </div>
                                 <div class="service-body">
                                     <div>
-                                        <div class="d-flex justify-content-between align-items-center mb-2">
-                                            <h5 class="fw-bold text-dark mb-0"><?php echo htmlspecialchars($srv['name']); ?></h5>
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                            <h5 class="fw-bold text-dark mb-0 dis-product-title"><?php echo htmlspecialchars($srv['name']); ?></h5>
                                             <?php if ((float)$srv['price'] > 0) { ?>
-                                                <span class="badge bg-success-subtle text-success fw-bold fs-12">
+                                                <span class="badge bg-success-subtle text-success fw-bold fs-12 tabular-nums">
                                                     ₹<?php echo number_format((float)$srv['price'], 2); ?>
                                                 </span>
                                             <?php } ?>
@@ -537,10 +540,10 @@ if ($prod_query) {
                                             <?php echo htmlspecialchars($srv['detail'] ?? 'Comprehensive diagnostic & component-level maintenance.'); ?>
                                         </p>
                                     </div>
-                                    <div class="pt-3 border-top d-flex justify-content-between align-items-center">
+                                    <div class="pt-3 border-top d-flex justify-content-between align-items-center gap-2">
                                         <small class="text-muted"><i class="ri-shield-check-line text-primary me-1"></i> AMC Eligible</small>
-                                        <div class="d-flex gap-2">
-                                            <a href="user/cart.php?add=<?php echo (int)$srv['sno']; ?>" class="btn btn-sm btn-success py-1 px-2 fs-12">Buy Now</a>
+                                        <div class="d-flex gap-2 align-items-center">
+                                            <a href="user/cart.php?add=<?php echo (int)$srv['sno']; ?>" class="btn btn-sm btn-success dis-btn-touch px-3">Buy Now</a>
                                             <a href="user/login.php" class="text-primary fw-bold fs-13 text-decoration-none d-inline-flex align-items-center">
                                                 Book Service <i class="ri-arrow-right-line ms-1"></i>
                                             </a>

@@ -111,36 +111,22 @@ if ($url_file_name == 'ticket_request.php') {
 }
 ?>
 <!doctype html>
-<html lang="en" data-layout="vertical" data-topbar="light" data-sidebar="dark" data-sidebar-size="lg" data-sidebar-image="none" data-preloader="disable" data-theme="default" data-theme-colors="default">
+<html lang="en" data-portal="admin" data-layout="vertical" data-topbar="light" data-sidebar="light" data-sidebar-size="lg" data-sidebar-image="none" data-preloader="disable" data-theme="default" data-theme-colors="default">
 
 <head>
     <script>
-        /* ── APEX THEME PERSISTENCE (cookie-based) ── */
         (function () {
-            function getCookie(n) {
-                var m = document.cookie.match(new RegExp('(?:^|;\\s*)' + n + '=([^;]*)'));
-                return m ? decodeURIComponent(m[1]) : null;
-            }
-            function setCookie(n, v, days) {
-                var exp = new Date(Date.now() + days * 864e5).toUTCString();
-                document.cookie = n + '=' + encodeURIComponent(v) + '; path=/; expires=' + exp + '; SameSite=Lax';
-            }
-            var theme = getCookie('apex_theme') || 'light';
+            var theme = localStorage.getItem('dis_theme') || localStorage.getItem('data-bs-theme') || 'light';
             document.documentElement.setAttribute('data-bs-theme', theme);
-
             document.addEventListener('DOMContentLoaded', function() {
-                /* sync icon on load */
-                var icons = document.querySelectorAll('.light-dark-mode i');
-                icons.forEach(function(ic) {
+                document.querySelectorAll('.light-dark-mode i').forEach(function(ic) {
                     ic.className = theme === 'dark' ? 'bx bx-sun fs-22' : 'bx bx-moon fs-22';
                 });
-
                 document.querySelectorAll('.light-dark-mode').forEach(function(btn) {
                     btn.addEventListener('click', function() {
                         setTimeout(function() {
                             var cur = document.documentElement.getAttribute('data-bs-theme') || 'light';
-                            setCookie('apex_theme', cur, 365);
-                            /* update icon */
+                            localStorage.setItem('dis_theme', cur);
                             document.querySelectorAll('.light-dark-mode i').forEach(function(ic) {
                                 ic.className = cur === 'dark' ? 'bx bx-sun fs-22' : 'bx bx-moon fs-22';
                             });
@@ -178,15 +164,13 @@ if ($url_file_name == 'ticket_request.php') {
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="../assets/css/dis-theme.css?v=1" rel="stylesheet" type="text/css" />
 
     <script src="ckeditor/ckeditor.js" ></script>
-    <style>
-    .h1, .h2, .h3, .h4, .h5, .h6, .p , h1, h2, h3, h4, h5, h6 , p{font-family: 'Outfit', sans-serif !important;}
-    </style>
 </head>
 
-<body style="font-family: 'Outfit', sans-serif !important;">
+<body>
     <!-- Begin page -->
     <div id="layout-wrapper">
         <header id="page-topbar">
@@ -221,6 +205,14 @@ if ($url_file_name == 'ticket_request.php') {
                         </button>
                     </div>
 
+                    <!-- Center Super Admin Role Badge -->
+                    <div class="d-flex align-items-center justify-content-center mx-auto px-2">
+                        <span class="badge dis-portal-badge fs-13 text-truncate" style="max-width: 260px;">
+                            <i class="ri-shield-star-line me-1 align-middle"></i>
+                            <span class="d-none d-sm-inline">Super Admin: </span><?php echo htmlspecialchars((string)($u_name ?? 'Admin'), ENT_QUOTES, 'UTF-8'); ?>
+                        </span>
+                    </div>
+
                     <div class="d-flex align-items-center">
                         <div class="ms-1 header-item d-sm-flex">
                             <button type="button" class="btn btn-icon btn-topbar material-shadow-none btn-ghost-secondary rounded-circle" data-toggle="fullscreen">
@@ -252,7 +244,7 @@ if ($url_file_name == 'ticket_request.php') {
                             </button>
                             <div class="dropdown-menu dropdown-menu-lg dropdown-menu-end p-0" aria-labelledby="page-header-notifications-dropdown" style="width: 360px;">
                                 <!-- Header -->
-                                <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background: linear-gradient(135deg,#4f46e5,#7c3aed); border-radius: 8px 8px 0 0;">
+                                <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background-color: var(--portal-accent); border-radius: 8px 8px 0 0;">
                                     <div class="d-flex align-items-center gap-2">
                                         <i class="ri-notification-3-fill text-white fs-18"></i>
                                         <h6 class="m-0 fs-14 fw-semibold text-white">Notifications</h6>

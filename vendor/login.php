@@ -45,8 +45,9 @@ if (isset($_POST['login'])) {
 }
 ?>
 <!doctype html>
-<html lang="en" data-layout="vertical" data-topbar="light" data-sidebar="dark" data-sidebar-size="lg">
+<html lang="en" data-portal="vendor" data-layout="vertical" data-topbar="light" data-sidebar="light" data-sidebar-size="lg">
 <head>
+    <script>(function(){var t=localStorage.getItem('dis_theme')||'light';document.documentElement.setAttribute('data-bs-theme',t);})();</script>
     <meta charset="utf-8" />
     <title>Vendor Login | DIS Support Platform</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -59,10 +60,11 @@ if (isset($_POST['login'])) {
     <link href="assets/css/icons.min.css" rel="stylesheet" type="text/css" />
     <link href="assets/css/app.min.css" rel="stylesheet" type="text/css" />
     <link href="assets/css/custom.min.css" rel="stylesheet" type="text/css" />
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="../assets/css/dis-theme.css?v=1" rel="stylesheet" type="text/css" />
 </head>
 
-<body style="font-family: 'Outfit', sans-serif; background: #f3f4f6;">
+<body>
 
     <div class="auth-page-wrapper pt-5 d-flex justify-content-center align-items-center min-vh-100">
         <div class="auth-page-content w-100">

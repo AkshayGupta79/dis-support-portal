@@ -135,12 +135,12 @@ if ($url_file_name == 'ticket_request.php') {
 }
 ?>
 <!doctype html>
-<html lang="en" data-layout="vertical" data-topbar="light" data-sidebar="dark" data-sidebar-size="lg" data-sidebar-image="none" data-preloader="disable" data-theme="default" data-theme-colors="default">
+<html lang="en" data-portal="manager" data-layout="vertical" data-topbar="light" data-sidebar="light" data-sidebar-size="lg" data-sidebar-image="none" data-preloader="disable" data-theme="default" data-theme-colors="default">
 
 <head>
     <script>
         (function () {
-            var theme = sessionStorage.getItem("data-bs-theme") || localStorage.getItem("data-bs-theme") || "light";
+            var theme = localStorage.getItem("dis_theme") || sessionStorage.getItem("data-bs-theme") || localStorage.getItem("data-bs-theme") || "light";
             document.documentElement.setAttribute("data-bs-theme", theme);
         })();
 
@@ -150,8 +150,8 @@ if ($url_file_name == 'ticket_request.php') {
                 btn.addEventListener("click", function() {
                     setTimeout(function() {
                         var currentTheme = document.documentElement.getAttribute("data-bs-theme") || "light";
+                        localStorage.setItem("dis_theme", currentTheme);
                         sessionStorage.setItem("data-bs-theme", currentTheme);
-                        localStorage.setItem("data-bs-theme", currentTheme);
                     }, 50);
                 });
             });
@@ -185,15 +185,13 @@ if ($url_file_name == 'ticket_request.php') {
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100..900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="../assets/css/dis-theme.css?v=1" rel="stylesheet" type="text/css" />
 
     <script src="ckeditor/ckeditor.js" ></script>
-    <style>
-    .h1, .h2, .h3, .h4, .h5, .h6, .p , h1, h2, h3, h4, h5, h6 , p{font-family: 'Outfit', sans-serif !important;}
-    </style>
 </head>
 
-<body style="font-family: 'Outfit', sans-serif !important;">
+<body>
     <!-- Begin page -->
     <div id="layout-wrapper">
         <header id="page-topbar">
@@ -230,7 +228,7 @@ if ($url_file_name == 'ticket_request.php') {
 
                     <!-- Center Logged-In Manager Identifier -->
                     <div class="d-flex align-items-center justify-content-center mx-auto px-2">
-                        <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill fs-13 fw-semibold text-truncate" style="max-width: 260px;" title="Logged in as <?php echo htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8'); ?>">
+                        <span class="badge dis-portal-badge fs-13 text-truncate" style="max-width: 260px;" title="Logged in as <?php echo htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8'); ?>">
                             <i class="ri-user-star-line me-1 align-middle"></i>
                             <span class="d-none d-sm-inline">Manager: </span><?php echo htmlspecialchars($u_name, ENT_QUOTES, 'UTF-8'); ?>
                         </span>
@@ -267,7 +265,7 @@ if ($url_file_name == 'ticket_request.php') {
                             </button>
                             <div class="dropdown-menu dropdown-menu-lg dropdown-menu-end p-0" aria-labelledby="page-header-notifications-dropdown" style="width: 360px;">
                                 <!-- Header -->
-                                <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background: linear-gradient(135deg,#4f46e5,#7c3aed); border-radius: 8px 8px 0 0;">
+                                <div class="p-3 border-bottom d-flex justify-content-between align-items-center" style="background-color: var(--portal-accent); border-radius: 8px 8px 0 0;">
                                     <div class="d-flex align-items-center gap-2">
                                         <i class="ri-notification-3-fill text-white fs-18"></i>
                                         <h6 class="m-0 fs-14 fw-semibold text-white">Notifications</h6>
