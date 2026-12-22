@@ -56,9 +56,32 @@ $device_brand = substr(api_str('device_brand'), 0, 100);
 $device_model = substr(api_str('device_model'), 0, 100);
 $device_serial = substr(api_str('device_serial'), 0, 100);
 $hardware_category = substr(api_str('hardware_category', 'Laptop'), 0, 100);
-$service_mode = strtoupper(api_str('service_mode', 'ON_SITE'));
-if (!in_array($service_mode, ['ON_SITE', 'CARRY_IN', 'PICKUP'], true)) {
-    $service_mode = 'ON_SITE';
+$raw_mode = api_str('service_mode', 'On-Site');
+$mode_map = [
+    'ONLINE'   => 'Online',
+    'CALL'     => 'Call',
+    'ON_SITE'  => 'On-Site',
+    'ON-SITE'  => 'On-Site',
+    'CARRY_IN' => 'On-Site',
+    'PICKUP'   => 'On-Site',
+    'AMC'      => 'AMC',
+];
+$service_mode = $mode_map[strtoupper($raw_mode)] ?? 'On-Site';
+$call_billing_type = api_str('call_billing_type', api_str('call_type', 'Chargeable'));
+$amc_info = api_load_user_amc_summary($con, $target_user_id);
+$mode_rates = [
+    'Online'  => 299.00,
+    'Call'    => 199.00,
+    'On-Site' => 599.00,
+    'AMC'     => 0.00,
+];
+if ((strcasecmp($call_billing_type, 'AMC') === 0 || $service_mode === 'AMC') && !empty($amc_info['is_amc_active'])) {
+    $service_mode = 'AMC';
+    $non_amc_charge = 0.00;
+} elseif (str_starts_with(strtolower($call_billing_type), 'other')) {
+    $non_amc_charge = 0.00;
+} else {
+    $non_amc_charge = $mode_rates[$service_mode] ?? 599.00;
 }
 $parent_ticket_id = api_int('parent_ticket_id', 0);
 
@@ -97,10 +120,10 @@ try {
     $t_team = $team_id > 0 ? $team_id : null;
     $t_parent = $parent_ticket_id > 0 ? $parent_ticket_id : null;
     $stmt = $con->prepare("
-        INSERT INTO ticket (user_id, assigned_id, ticket_id, date, status, call_type_id, team_id, priority, hardware_category, service_mode, fault_photo, device_brand, device_model, device_serial, parent_ticket_id, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+        INSERT INTO ticket (user_id, assigned_id, ticket_id, date, status, call_type_id, team_id, priority, hardware_category, service_mode, non_amc_charge, fault_photo, device_brand, device_model, device_serial, parent_ticket_id, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
     ");
-    $stmt->bind_param('iissiiisssssssi', $target_user_id, $assigned_id, $ticket_id, $date_str, $status, $call_type_id, $t_team, $priority, $hardware_category, $service_mode, $fault_photo, $device_brand, $device_model, $device_serial, $t_parent);
+    $stmt->bind_param('iissiiisssdssssi', $target_user_id, $assigned_id, $ticket_id, $date_str, $status, $call_type_id, $t_team, $priority, $hardware_category, $service_mode, $non_amc_charge, $fault_photo, $device_brand, $device_model, $device_serial, $t_parent);
     $stmt->execute();
     $ticket_sno = (int)$con->insert_id;
     $stmt->close();
@@ -143,7 +166,13 @@ $resp = [
     'arn'             => $arn,
     'ticket_id'       => $ticket_id,
     'status'          => $status,
+    'service_mode'    => $service_mode,
+    'non_amc_charge'  => $non_amc_charge,
     'fault_photo_url' => api_img_url($fault_photo),
 ];
+log_activity($con, $actor['user_type'], $actor['user_id'], 'ticket_created', 'ticket', $ticket_id, null, [
+    'service_mode'   => $service_mode,
+    'non_amc_charge' => $non_amc_charge,
+]);
 api_sync_record($con, $actor['role'], $actor['user_id'], 'tickets/create', $resp);
 api_created($resp, 'Ticket created successfully.');

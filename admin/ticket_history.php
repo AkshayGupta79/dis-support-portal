@@ -210,6 +210,11 @@ if(isset($_POST['send_msg']))
         }
     }
 
+    // Process Live Location
+    if (isset($_POST['location_lat'], $_POST['location_lng']) && $_POST['location_lat'] !== '' && $_POST['location_lng'] !== '') {
+        $attachment_html .= format_chat_location_html($_POST['location_lat'], $_POST['location_lng']);
+    }
+
     if (!empty($attachment_html)) {
         if (!empty($message)) {
             $message .= "<br/>" . $attachment_html;
@@ -385,7 +390,21 @@ if(isset($_POST['send_msg']))
     </button>
 </div>
 
-<div class="d-flex align-items-center gap-1">
+<!-- Live Location Preview Container -->
+<input type="hidden" name="location_lat" id="location_lat">
+<input type="hidden" name="location_lng" id="location_lng">
+<div id="location_preview_container" class="align-items-center mb-2 p-2 border rounded bg-light" style="display:none; position: relative;">
+    <i class="ri-map-pin-2-fill text-success fs-24 me-2"></i>
+    <div class="flex-grow-1 overflow-hidden me-2" style="min-width:0;">
+        <div class="fw-bold text-truncate" style="font-size:13px;">Live Location Ready</div>
+        <small id="location_preview_coords" class="text-muted tabular-nums" style="font-size:11px;"></small>
+    </div>
+    <button type="button" id="remove_location_btn" class="btn btn-sm btn-danger btn-icon rounded-circle">
+        <i class="ri-close-line"></i>
+    </button>
+</div>
+
+<div class="d-flex align-items-center gap-1 flex-wrap">
 <!-- Photo input (Mobile gallery / camera) -->
 <input type="file" id="chat_image_input" accept="image/*" style="display:none;">
 <button type="button" class="btn btn-soft-primary rounded-pill px-3 py-2 d-inline-flex align-items-center gap-1 me-1 chat-attach-btn" id="capture_image_btn" title="Photo Gallery / Camera" style="background: rgba(59, 130, 246, 0.12); color: #2563eb; border: 1px solid rgba(59, 130, 246, 0.25); font-size: 13px; font-weight: 500; transition: all 0.2s ease;">
@@ -395,9 +414,15 @@ if(isset($_POST['send_msg']))
 
 <!-- PDF Document input -->
 <input type="file" id="chat_pdf_input" accept="application/pdf,.pdf" style="display:none;">
-<button type="button" class="btn btn-soft-danger rounded-pill px-3 py-2 d-inline-flex align-items-center gap-1 me-2 chat-attach-btn" id="attach_pdf_btn" title="Attach PDF Document" style="background: rgba(239, 68, 68, 0.12); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.25); font-size: 13px; font-weight: 500; transition: all 0.2s ease;">
+<button type="button" class="btn btn-soft-danger rounded-pill px-3 py-2 d-inline-flex align-items-center gap-1 me-1 chat-attach-btn" id="attach_pdf_btn" title="Attach PDF Document" style="background: rgba(239, 68, 68, 0.12); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.25); font-size: 13px; font-weight: 500; transition: all 0.2s ease;">
     <i class="ri-file-pdf-2-fill fs-16"></i>
     <span>PDF</span>
+</button>
+
+<!-- Live Location button -->
+<button type="button" class="btn btn-soft-success rounded-pill px-3 py-2 d-inline-flex align-items-center gap-1 me-2 chat-attach-btn" id="share_location_btn" title="Share Live Location" style="background: rgba(16, 185, 129, 0.12); color: #059669; border: 1px solid rgba(16, 185, 129, 0.25); font-size: 13px; font-weight: 500; transition: all 0.2s ease;">
+    <i class="ri-map-pin-line fs-16"></i>
+    <span>Location</span>
 </button>
 
 <textarea name="message" id="chat_message_input" class="form-control flex-grow-1" rows="2" placeholder="Type a message... (Shift + Enter for new line)" required autocomplete="off" style="border-radius: 10px;"></textarea>
@@ -830,3 +855,4 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 </script>
+<script src="../assets/js/chat-location.js?v=1"></script>

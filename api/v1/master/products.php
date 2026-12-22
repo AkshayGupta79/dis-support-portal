@@ -46,6 +46,10 @@ if ($method === 'GET') {
 if (!in_array($actor['role'], ['admin', 'manager'], true)) {
     api_error('Forbidden: Admin or Manager role required.', 403);
 }
+if ($actor['role'] === 'manager') {
+    $act = ($method === 'DELETE') ? 'delete' : ((api_int('sno', api_int('id', 0)) > 0) ? 'edit' : 'create');
+    api_require_perm($con, $actor, 'products', $act);
+}
 
 if ($method === 'DELETE') {
     $sno = api_int('sno', 0);

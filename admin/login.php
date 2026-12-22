@@ -8,7 +8,9 @@ if (isset($_POST['login'])) {
     $email = trim($_POST['email'] ?? '');
     $password = trim($_POST['password'] ?? '');
 
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    if (web_login_is_rate_limited($con, 'web_login_admin')) {
+        $error_msg = "Too many failed login attempts. Please wait 5 minutes and try again.";
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error_msg = "Please enter a valid email address.";
     } else {
         $stmt = $con->prepare("SELECT * FROM admin WHERE email = ?");
@@ -29,15 +31,21 @@ if (isset($_POST['login'])) {
             }
 
             if ($pwd_correct) {
+                web_login_reset_rate_limit($con, 'web_login_admin');
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    @session_regenerate_id(true);
+                }
                 $_SESSION['ADMINits_ecom_b'] = $email;
                 log_activity($con, 'Admin', (int)$row['sno'], 'login_success', 'admin', (int)$row['sno'], null, ['email' => $email]);
                 header("Location: index.php");
                 exit();
             } else {
+                web_login_record_failure($con, 'web_login_admin');
                 log_activity($con, 'Admin', (int)$row['sno'], 'login_failed', 'admin', (int)$row['sno'], null, ['email' => $email, 'reason' => 'wrong_password']);
                 $error_msg = "Invalid email or password. Please try again.";
             }
         } else {
+            web_login_record_failure($con, 'web_login_admin');
             log_activity($con, 'Admin', 0, 'login_failed', 'admin', 0, null, ['email' => $email, 'reason' => 'unknown_email']);
             $error_msg = "Invalid email or password. Please try again.";
         }

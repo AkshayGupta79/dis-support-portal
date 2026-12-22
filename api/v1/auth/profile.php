@@ -50,16 +50,36 @@ if ($role === 'user') {
     $company_name = api_str('company_name', (string)($p['company_name'] ?? ''));
     $company_address = api_str('company_address', (string)($p['company_address'] ?? ''));
     $other = api_str('other', (string)($p['other'] ?? ''));
+    $reference_name = substr(api_str('reference_name', (string)($p['reference_name'] ?? '')), 0, 150);
+    $kyc_doc_type = substr(strtoupper(api_str('kyc_doc_type', (string)($p['kyc_doc_type'] ?? ''))), 0, 40);
+    $kyc_doc_number = substr(api_str('kyc_doc_number', (string)($p['kyc_doc_number'] ?? '')), 0, 80);
+    $kyc_doc_file = (string)($p['kyc_doc_file'] ?? '');
+    $kyc_status = (string)($p['kyc_status'] ?? 'pending');
+
+    if (!empty($_FILES['kyc_doc_file']['name'])) {
+        $err = api_validate_upload($_FILES['kyc_doc_file'], ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 5242880);
+        if ($err !== null) {
+            api_error($err, 422);
+        }
+        $ext = strtolower(pathinfo((string)$_FILES['kyc_doc_file']['name'], PATHINFO_EXTENSION));
+        $kyc_name = 'kyc_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        if (!move_uploaded_file($_FILES['kyc_doc_file']['tmp_name'], $img_dir . $kyc_name)) {
+            api_error('Failed to upload KYC document.', 500);
+        }
+        $kyc_doc_file = $kyc_name;
+        $kyc_status = 'pending';
+    }
 
     if ($hashed_pw !== null) {
-        $stmt = $con->prepare("UPDATE `user` SET fname=?, lname=?, mobile=?, address=?, company_name=?, company_address=?, other=?, profile_image=?, password=? WHERE sno=?");
-        $stmt->bind_param('sssssssssi', $fname, $lname, $mobile, $address, $company_name, $company_address, $other, $profile_img, $hashed_pw, $uid);
+        $stmt = $con->prepare("UPDATE `user` SET fname=?, lname=?, mobile=?, address=?, company_name=?, company_address=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, kyc_doc_file=?, kyc_status=?, other=?, profile_image=?, password=? WHERE sno=?");
+        $stmt->bind_param('ssssssssssssssi', $fname, $lname, $mobile, $address, $company_name, $company_address, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file, $kyc_status, $other, $profile_img, $hashed_pw, $uid);
     } else {
-        $stmt = $con->prepare("UPDATE `user` SET fname=?, lname=?, mobile=?, address=?, company_name=?, company_address=?, other=?, profile_image=? WHERE sno=?");
-        $stmt->bind_param('ssssssssi', $fname, $lname, $mobile, $address, $company_name, $company_address, $other, $profile_img, $uid);
+        $stmt = $con->prepare("UPDATE `user` SET fname=?, lname=?, mobile=?, address=?, company_name=?, company_address=?, reference_name=?, kyc_doc_type=?, kyc_doc_number=?, kyc_doc_file=?, kyc_status=?, other=?, profile_image=? WHERE sno=?");
+        $stmt->bind_param('sssssssssssssi', $fname, $lname, $mobile, $address, $company_name, $company_address, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file, $kyc_status, $other, $profile_img, $uid);
     }
     $stmt->execute();
     $stmt->close();
+    log_activity($con, 'User', $uid, 'user_profile_updated', 'user', $uid, null, ['kyc_doc_type' => $kyc_doc_type, 'kyc_status' => $kyc_status]);
 } elseif ($role === 'manager') {
     $fname = api_str('fname', (string)$p['fname']);
     $lname = api_str('lname', (string)$p['lname']);

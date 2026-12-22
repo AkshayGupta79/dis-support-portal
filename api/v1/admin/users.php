@@ -11,6 +11,9 @@ $method = api_require_method(['GET', 'POST', 'PUT', 'DELETE']);
 $actor = api_require_auth($con, ['admin', 'manager']);
 
 if ($method === 'GET') {
+    if ($actor['role'] === 'manager') {
+        api_require_perm($con, $actor, 'users', 'view');
+    }
     [$page, $limit, $offset] = api_pagination_params(20, 100);
     $type = api_str('type', 'all');
     $where = 'WHERE status != 0';
@@ -56,6 +59,9 @@ if ($method === 'DELETE') {
 }
 
 $sno = api_int('sno', api_int('user_id', 0));
+if ($actor['role'] === 'manager') {
+    api_require_perm($con, $actor, 'users', $sno > 0 ? 'edit' : 'create');
+}
 $action = strtolower(api_str('action'));
 if ($action === 'toggle_status' && $sno > 0) {
     $status = api_int('status', 1);

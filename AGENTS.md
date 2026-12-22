@@ -31,6 +31,8 @@
 2. **Slice**: Read **60–120 lines** around the target function. Never load full files (>150 lines) unless strictly required.
 3. **Edit**: Use targeted line-range edits (`edit_file`). Never rewrite an entire file for a small change.
 4. **Ignore List (DO NOT READ/GREP)**: `vendor/`, `*/ckeditor/`, `node_modules/`, `.git/`, `sessions/`, `uploads/`, cache/log/transcript files, binaries, and `.sql` dumps (>50 KB) unless explicitly requested.
+5. **Quiet Tool Outputs**: Filter verbose command output (e.g., `php -l` sweeps, `grep`, DB checks) to print only errors/counts/summaries—never dump 100+ lines of raw success logs into context.
+6. **Subagent Offloading**: Delegate multi-file audits or broad codebase searches to the `research` subagent so raw file reads stay out of the main chat context.
 
 ## 5. Live Verification & Continuity
 - **Prove After Every Edit** (use `/opt/lampp/bin/php` since `php` is not in default `PATH`):
@@ -39,3 +41,4 @@
   - JS syntax (if touched): `node --check <modified-file.js>`
   - Confirm adjacent portals/APIs and DB queries still work with zero new warnings.
 - **New Chat Bootstrap & ADR Rule**: Read only the relevant ADR/handover doc in `project-adr/` (and record new tasks/updates as numbered ADRs `002-...`, `003-...` per `project-adr/001-current-project-flow-and-repo.md`), then run a quick baseline check—never replay old logs.
+- **Milestone Checkpoint & Context Hygiene**: After completing any major phase or when a thread grows long, write/update a short numbered handover ADR (30–50 lines max) in `project-adr/` and remind the user to run `/compact` or start a fresh chat.

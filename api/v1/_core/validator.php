@@ -175,3 +175,99 @@ function api_root_img_dir(string $sub = ''): string {
     }
     return $base . '/';
 }
+
+function api_load_user_amc_summary(mysqli $con, int $user_id): array {
+    $fallback = [
+        'has_subscription' => false,
+        'is_amc_active'    => false,
+        'is_shared_pool'   => false,
+        'plan_id'          => null,
+        'plan_name'        => 'Non-AMC',
+        'total_calls'      => 0,
+        'used_calls'       => 0,
+        'remaining_calls'  => 0,
+        'valid_from'       => null,
+        'valid_till'       => null,
+        'status'           => 'none',
+        'frt_sla_hours'    => 24,
+        'res_sla_hours'    => 48,
+    ];
+    if ($user_id <= 0) {
+        return $fallback;
+    }
+    $stmt = $con->prepare("
+        SELECT s.id, s.user_id AS owner_user_id, s.plan_id, s.total_calls, s.used_calls,
+               s.valid_from, s.valid_till, s.product_scope, s.status,
+               COALESCE(p.plan_name, 'Annual AMC') AS plan_name
+        FROM `user_amc_subscriptions` s
+        LEFT JOIN `amc_plans` p ON p.id = s.plan_id
+        LEFT JOIN `user` u ON u.sno = s.user_id
+        LEFT JOIN `user` target ON target.sno = ?
+        WHERE (s.user_id = ? OR (target.company_group_id IS NOT NULL AND u.company_group_id = target.company_group_id))
+        ORDER BY (s.status = 'active') DESC, s.valid_till DESC, s.id DESC
+        LIMIT 1
+    ");
+    if (!$stmt) {
+        return $fallback;
+    }
+    $stmt->bind_param('ii', $user_id, $user_id);
+    $stmt->execute();
+    $sub = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+
+    if (!$sub) {
+        return $fallback;
+    }
+
+    $today = date('Y-m-d');
+    $status = (string)$sub['status'];
+    $valid_till = (string)$sub['valid_till'];
+    if ($status === 'active' && $valid_till !== '' && $valid_till < $today) {
+        $sid = (int)$sub['id'];
+        $exp = $con->prepare("UPDATE `user_amc_subscriptions` SET status = 'expired' WHERE id = ?");
+        if ($exp) {
+            $exp->bind_param('i', $sid);
+            $exp->execute();
+            $exp->close();
+        }
+        $status = 'expired';
+    }
+
+    $total = (int)$sub['total_calls'];
+    $used = (int)$sub['used_calls'];
+    $remaining = max(0, $total - $used);
+    $active = ($status === 'active' && $remaining > 0);
+
+    return [
+        'has_subscription' => true,
+        'is_amc_active'    => $active,
+        'is_shared_pool'   => ((int)$sub['owner_user_id'] !== $user_id),
+        'subscription_id'  => (int)$sub['id'],
+        'plan_id'          => (int)$sub['plan_id'],
+        'plan_name'        => (string)$sub['plan_name'],
+        'product_scope'    => (string)($sub['product_scope'] ?? 'All Hardware'),
+        'total_calls'      => $total,
+        'used_calls'       => $used,
+        'remaining_calls'  => $remaining,
+        'valid_from'       => (string)$sub['valid_from'],
+        'valid_till'       => $valid_till,
+        'status'           => $status,
+        'frt_sla_hours'    => $active ? 12 : 24,
+        'res_sla_hours'    => $active ? 24 : 48,
+    ];
+}
+
+function api_load_user_company_group(mysqli $con, ?int $group_id): ?array {
+    if (!$group_id || $group_id <= 0) {
+        return null;
+    }
+    $stmt = $con->prepare("SELECT id, company_name, company_address, gst_number, contact_person, contact_mobile FROM `company_groups` WHERE id = ? LIMIT 1");
+    if (!$stmt) {
+        return null;
+    }
+    $stmt->bind_param('i', $group_id);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return $row ?: null;
+}

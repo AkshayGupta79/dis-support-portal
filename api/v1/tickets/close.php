@@ -46,6 +46,12 @@ try {
     throw $e;
 }
 
+$amc_deduction = ['deducted' => false, 'status' => 'not_applicable'];
+if ((int)$ticket['status'] !== 2 && strcasecmp((string)($ticket['service_mode'] ?? ''), 'AMC') === 0) {
+    $amc_deduction = amc_deduct_call_on_close($con, (int)$ticket['user_id'], $tid);
+}
+log_activity($con, $actor['user_type'], $actor['user_id'], 'ticket_closed', 'ticket', $tid, null, ['amc_deduction' => $amc_deduction]);
+
 $link = "ticket_history_complete.php?ticket_id=" . urlencode($tid);
 if ($actor['role'] !== 'user') {
     addNotification($con, 'User', (int)$ticket['user_id'], 'Ticket Closed', "Ticket {$tid} has been closed.", $link);
@@ -54,4 +60,4 @@ if ((int)$ticket['assigned_id'] > 0 && ($actor['role'] !== 'manager' || (int)$ti
     addNotification($con, 'Manager', (int)$ticket['assigned_id'], 'Ticket Closed', "Ticket {$tid} has been closed.", $link);
 }
 
-api_ok(['ticket_id' => $tid, 'status' => 2], 'Ticket closed successfully.');
+api_ok(['ticket_id' => $tid, 'status' => 2, 'amc_deduction' => $amc_deduction], 'Ticket closed successfully.');

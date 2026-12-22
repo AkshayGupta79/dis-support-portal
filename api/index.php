@@ -38,6 +38,15 @@ $routes = [
     'tickets/messages'       => __DIR__ . '/v1/tickets/messages.php',
     'tickets/gate_pass'      => __DIR__ . '/v1/tickets/gate_pass.php',
     'tickets/download_pdf'   => __DIR__ . '/v1/tickets/download_pdf.php',
+    'tickets/pay_query'      => __DIR__ . '/v1/tickets/pay_query.php',
+
+    // AMC Subscriptions & Plans
+    'amc/plans'              => __DIR__ . '/v1/amc/plans.php',
+    'amc/subscribe'          => __DIR__ . '/v1/amc/subscribe.php',
+
+    // Hardware E-Commerce Orders
+    'orders/index'           => __DIR__ . '/v1/orders/index.php',
+    'orders/create'          => __DIR__ . '/v1/orders/create.php',
 
     // Client Devices
     'devices/index'          => __DIR__ . '/v1/devices/index.php',
@@ -75,6 +84,15 @@ $routes = [
     'admin/vendors'          => __DIR__ . '/v1/admin/vendors.php',
     'admin/users'            => __DIR__ . '/v1/admin/users.php',
     'admin/contactus'        => __DIR__ . '/v1/admin/contactus.php',
+
+    // Manager App v1 Endpoints
+    'manager/me'             => __DIR__ . '/v1/manager/me.php',
+    'manager/rewards'        => __DIR__ . '/v1/manager/rewards.php',
+    'manager/ticket_triage'  => __DIR__ . '/v1/manager/ticket_triage.php',
+    'manager/sub_queries'    => __DIR__ . '/v1/manager/sub_queries.php',
+    'manager/vendor_tickets' => __DIR__ . '/v1/manager/vendor_tickets.php',
+    'manager/orders'         => __DIR__ . '/v1/manager/orders.php',
+    'manager/amc_plans'      => __DIR__ . '/v1/manager/amc_plans.php',
 ];
 
 require_once __DIR__ . '/v1/_core/bootstrap.php';

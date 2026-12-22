@@ -89,8 +89,41 @@ $prstmt->execute();
 $problems = $prstmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $prstmt->close();
 
+// Ticket Sub-Queries (Part Purchase, Service Charge, Repair Intake, Courtesy ₹0)
+$qstmt = $con->prepare("SELECT * FROM `ticket_queries` WHERE ticket_id = ? ORDER BY id DESC");
+$queries = [];
+if ($qstmt) {
+    $qstmt->bind_param('s', $tid);
+    $qstmt->execute();
+    $queries = $qstmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $qstmt->close();
+}
+
+// Linked Vendor 6-stage progress
+$vstmt = $con->prepare("
+    SELECT vt.id, vt.vendor_id, vt.issue_summary, vt.eta_date, vt.repair_cost, vt.status, vt.diagnosis_notes, vt.quote_file, vt.updated_at,
+           a.name AS vendor_name
+    FROM `vendor_tickets` vt
+    LEFT JOIN `admin` a ON a.sno = vt.vendor_id
+    WHERE vt.ticket_id = ?
+    ORDER BY vt.id DESC
+    LIMIT 1
+");
+$vendor_ticket = null;
+if ($vstmt) {
+    $vstmt->bind_param('s', $tid);
+    $vstmt->execute();
+    $vendor_ticket = $vstmt->get_result()->fetch_assoc() ?: null;
+    $vstmt->close();
+    if ($vendor_ticket) {
+        $vendor_ticket['quote_file_url'] = !empty($vendor_ticket['quote_file']) ? api_img_url($vendor_ticket['quote_file'], 'vendor_quotes') : '';
+    }
+}
+
 api_ok([
-    'ticket'    => $detail,
-    'diagnosis' => $diagnosis,
-    'problems'  => $problems,
+    'ticket'        => $detail,
+    'diagnosis'     => $diagnosis,
+    'problems'      => $problems,
+    'queries'       => $queries,
+    'vendor_ticket' => $vendor_ticket,
 ], 'Ticket details loaded.');

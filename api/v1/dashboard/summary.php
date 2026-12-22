@@ -92,16 +92,10 @@ if ($role === 'user') {
         $rt['repair_step'] = $step;
     }
 
-    $raw_amc = trim((string)($actor['profile']['amc'] ?? ''));
-    $is_amc = $raw_amc !== '' && strcasecmp($raw_amc, 'none') !== 0 && strcasecmp($raw_amc, 'Non-AMC') !== 0 && $raw_amc !== '0';
+    $amc_summary = api_load_user_amc_summary($con, $uid);
 
     api_ok([
-        'amc_plan'       => [
-            'plan_name'     => $raw_amc !== '' ? $raw_amc : 'Non-AMC',
-            'is_amc_active' => $is_amc,
-            'frt_sla_hours' => $is_amc ? 12 : 24,
-            'res_sla_hours' => $is_amc ? 24 : 48,
-        ],
+        'amc_plan'       => $amc_summary,
         'kpis'           => array_map('intval', $counts),
         'recent_tickets' => $recent,
     ], 'User dashboard loaded.');

@@ -19,6 +19,23 @@ $type = api_str('type', 'direct_user');
 $company_name = api_str('company_name');
 $company_address = api_str('company_address');
 $address = api_str('address');
+$reference_name = substr(api_str('reference_name'), 0, 150);
+$kyc_doc_type = substr(strtoupper(api_str('kyc_doc_type')), 0, 40);
+$kyc_doc_number = substr(api_str('kyc_doc_number'), 0, 80);
+$company_group_id = api_int('company_group_id', 0);
+
+$kyc_doc_file = null;
+if (!empty($_FILES['kyc_doc_file']['name'])) {
+    $err = api_validate_upload($_FILES['kyc_doc_file'], ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 5242880);
+    if ($err !== null) {
+        api_error($err, 422);
+    }
+    $ext = strtolower(pathinfo((string)$_FILES['kyc_doc_file']['name'], PATHINFO_EXTENSION));
+    $kyc_name = 'kyc_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+    if (move_uploaded_file($_FILES['kyc_doc_file']['tmp_name'], api_root_img_dir() . $kyc_name)) {
+        $kyc_doc_file = $kyc_name;
+    }
+}
 
 if ($fname === '' || $lname === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     api_error('First name, last name, and valid email are required.', 422);
@@ -53,17 +70,19 @@ $hashed = password_hash($password, PASSWORD_DEFAULT);
 $date_str = date('d-m-Y');
 $empty = '';
 
+$cg_val = $company_group_id > 0 ? $company_group_id : null;
 $ins = $con->prepare("
-    INSERT INTO `user` (type, fname, lname, email, mobile, password, profile_image, address, company_name, company_address, amc, other, status, date)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO `user` (type, fname, lname, email, mobile, password, profile_image, address, company_name, company_address, company_group_id, reference_name, kyc_doc_type, kyc_doc_number, kyc_doc_file, kyc_status, amc, other, status, date)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, 1, ?)
 ");
-$ins->bind_param('sssssssssssss', $type, $fname, $lname, $email, $mobile, $hashed, $empty, $address, $company_name, $company_address, $empty, $empty, $date_str);
+$ins->bind_param('ssssssssssisssssss', $type, $fname, $lname, $email, $mobile, $hashed, $empty, $address, $company_name, $company_address, $cg_val, $reference_name, $kyc_doc_type, $kyc_doc_number, $kyc_doc_file, $empty, $empty, $date_str);
 if (!$ins->execute()) {
     $ins->close();
     api_error('Failed to register account.', 500);
 }
 $new_id = (int)$con->insert_id;
 $ins->close();
+log_activity($con, 'User', $new_id, 'user_registered', 'user', $new_id, null, ['email' => $email, 'type' => $type]);
 
 $arn = ensure_entity_arn($con, 'user', $new_id, ['name' => trim($fname . ' ' . $lname)]);
 

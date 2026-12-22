@@ -2,6 +2,22 @@
 sessions/
 !sessions/.gitkeep
 **/assets/js/pages/leaflet-map.init.js
-application/
+
+# Flutter / Mobile build & cache artifacts (keep clean source code)
+application/**/build/
+application/**/.dart_tool/
+application/**/.gradle/
+application/**/.idea/
+application/**/Pods/
+application/**/ephemeral/
+application/**/.flutter-plugins-dependencies
+application/**/*.iml
+application/**/*.apk
+application/**/*.aab
+application/**/*.jks
+application/**/*.keystore
+application/**/key.properties
+application/**/google-services.json
+
 
 

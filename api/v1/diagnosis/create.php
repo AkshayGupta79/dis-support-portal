@@ -44,6 +44,11 @@ $parts_required = ($outcome === 'parts_required') ? 1 : 0;
 $parts_desc = api_str('parts_description');
 $estimated_cost = api_float('estimated_cost', 0.0);
 $vendor_id = api_int('vendor_id', 0);
+$hardware_category = api_str('hardware_category', 'Other');
+$allowed_hw = ['RAM', 'SSD', 'CCTV', 'Laptop', 'Keyboard', 'Mouse', 'Stand', 'Other'];
+if (!in_array($hardware_category, $allowed_hw, true)) {
+    $hardware_category = 'Other';
+}
 
 $diag_status = ($outcome === 'resolved') ? 'resolved' : (($outcome === 'escalated') ? 'escalated' : 'diagnosed');
 $tid = $ticket['ticket_id'];
@@ -81,10 +86,10 @@ if (!empty($_FILES['evidence_files']['name'])) {
 $con->begin_transaction();
 try {
     $ins = $con->prepare("
-        INSERT INTO diagnosis (ticket_id, diagnosed_by, diagnosis_notes, error_description, resolution_notes, parts_required, parts_description, estimated_cost, status, diagnosed_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+        INSERT INTO diagnosis (ticket_id, diagnosed_by, hardware_category, diagnosis_notes, error_description, resolution_notes, parts_required, parts_description, estimated_cost, status, diagnosed_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
     ");
-    $ins->bind_param('sisssisds', $tid, $uid, $diagnosis_notes, $error_desc, $resolution_notes, $parts_required, $parts_desc, $estimated_cost, $diag_status);
+    $ins->bind_param('sissssisds', $tid, $uid, $hardware_category, $diagnosis_notes, $error_desc, $resolution_notes, $parts_required, $parts_desc, $estimated_cost, $diag_status);
     $ins->execute();
     $diag_id = (int)$con->insert_id;
     $ins->close();
@@ -148,6 +153,17 @@ try {
     $hsno = (int)$con->insert_id;
     $hs->close();
     ensure_entity_arn($con, 'ticket_history', $hsno);
+
+    if ($actor['role'] === 'manager') {
+        $pts = 10;
+        $rdesc = "On-site diagnosis ({$hardware_category}) for ticket {$tid}";
+        $rw = $con->prepare("INSERT INTO `manager_rewards_log` (manager_id, ticket_id, event_type, points, description, status, created_at) VALUES (?, ?, 'diagnosis_submit', ?, ?, 'approved', NOW())");
+        if ($rw) {
+            $rw->bind_param('isis', $uid, $tid, $pts, $rdesc);
+            $rw->execute();
+            $rw->close();
+        }
+    }
 
     $con->commit();
 } catch (\Throwable $e) {

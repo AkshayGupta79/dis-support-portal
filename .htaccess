@@ -1,0 +1,40 @@
+# DIS-Ticket Platform — Root Security Rules
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # Pass Authorization header to PHP (required on CGI/FastCGI/Hostinger)
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Block direct web access to internal directories and dotfiles
+    RewriteRule ^(?:\.git|project-adr|sessions|includes)(?:/|$) - [F,L]
+</IfModule>
+
+# Block sensitive file extensions and config/backup artifacts
+<FilesMatch "(?i)\.(sql|log|md|env|bak|sh|ini|yml|yaml|lock)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^(?:\.htaccess|\.htpasswd|\.gitignore|composer\.json|composer\.lock|AGENTS\.md)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Baseline HTTP security headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

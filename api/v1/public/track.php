@@ -50,7 +50,18 @@ if ($status === 2 || $call_type_id === 8) {
     $current_step = 2;
 }
 
+$tid_str = (string)($t['ticket_id'] ?? $identifier);
+$vendor_ticket = null;
+$vst = $con->prepare("SELECT id, status, eta_date, updated_at FROM `vendor_tickets` WHERE ticket_id = ? ORDER BY id DESC LIMIT 1");
+if ($vst) {
+    $vst->bind_param('s', $tid_str);
+    $vst->execute();
+    $vendor_ticket = $vst->get_result()->fetch_assoc() ?: null;
+    $vst->close();
+}
+
 api_ok([
-    'current_step' => $current_step,
-    'gate_pass'    => $gp,
+    'current_step'  => $current_step,
+    'vendor_ticket' => $vendor_ticket,
+    'gate_pass'     => $gp,
 ], 'Tracking data loaded.');

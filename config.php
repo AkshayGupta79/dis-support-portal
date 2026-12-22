@@ -1,4 +1,8 @@
 <?php
+// Never leak raw PHP errors/paths to browsers in production; log them privately
+@ini_set('display_errors', '0');
+@ini_set('log_errors', '1');
+
 // Prevent session timeout by setting long lifetime parameters (1 year) and custom save path
 $session_lifetime = 31536000; // 1 year in seconds
 $session_path = __DIR__ . '/sessions';
@@ -85,7 +89,11 @@ if ($is_localhost) {
 
 // Check connection
 if (!$con) {
-    die("Database Connection Error: " . mysqli_connect_error());
+    error_log('DIS-Support DB Connection Error: ' . mysqli_connect_error());
+    if (!headers_sent()) {
+        http_response_code(503);
+    }
+    die('Service temporarily unavailable. Please try again later.');
 }
 
 mysqli_query($con, "SET sql_mode = ''");
@@ -451,6 +459,32 @@ if (!function_exists('format_chat_attachment_html')) {
     }
 }
 
+if (!function_exists('format_chat_location_html')) {
+    function format_chat_location_html($lat, $lng) {
+        if (!is_numeric($lat) || !is_numeric($lng)) {
+            return '';
+        }
+        $lat_f = (float)$lat;
+        $lng_f = (float)$lng;
+        if ($lat_f < -90.0 || $lat_f > 90.0 || $lng_f < -180.0 || $lng_f > 180.0) {
+            return '';
+        }
+        $lat_str = number_format($lat_f, 6, '.', '');
+        $lng_str = number_format($lng_f, 6, '.', '');
+        $maps_url = 'https://www.google.com/maps?q=' . urlencode($lat_str . ',' . $lng_str);
+        return '<div class="chat-location-card border rounded p-2 mt-2 bg-light d-flex align-items-center text-dark" style="max-width:290px;">
+            <i class="ri-map-pin-2-fill text-success me-2" style="font-size:28px; line-height:1;"></i>
+            <div class="flex-grow-1 overflow-hidden me-2" style="min-width:0;">
+                <div class="fw-bold text-truncate" style="font-size:13px; color:#212529;">Live Location Shared</div>
+                <small class="text-muted tabular-nums" style="font-size:11px;">' . htmlspecialchars($lat_str . ', ' . $lng_str, ENT_QUOTES, 'UTF-8') . '</small>
+            </div>
+            <a href="' . htmlspecialchars($maps_url, ENT_QUOTES, 'UTF-8') . '" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-soft-success text-nowrap px-2 py-1" style="font-size:12px;">
+                <i class="ri-external-link-line me-1"></i> Map
+            </a>
+        </div>';
+    }
+}
+
 // =========================================================================
 // UNIVERSAL ARN IDENTITY ENGINE (DIS-Ticket Standard modeled after OpusFlow)
 // =========================================================================
@@ -682,4 +716,81 @@ if (!function_exists('upload_diagnosis_evidence')) {
 
         return ['error' => 'Failed to save uploaded evidence file.'];
     }
-} 
+}
+
+if (!function_exists('web_login_is_rate_limited')) {
+    /**
+     * Check if the current client IP has exceeded failed web login attempts for an endpoint.
+     */
+    function web_login_is_rate_limited(mysqli $con, string $endpoint, int $max_attempts = 10, int $window_seconds = 300): bool {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        $stmt = $con->prepare("SELECT attempts, UNIX_TIMESTAMP(last_attempt) AS last_ts FROM api_rate_limits WHERE ip_address = ? AND endpoint = ? LIMIT 1");
+        if (!$stmt) {
+            return false;
+        }
+        $stmt->bind_param('ss', $ip, $endpoint);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$row) {
+            return false;
+        }
+        $elapsed = time() - (int)$row['last_ts'];
+        return ($elapsed <= $window_seconds && (int)$row['attempts'] >= $max_attempts);
+    }
+}
+
+if (!function_exists('web_login_record_failure')) {
+    /**
+     * Record a failed web login attempt for rate-limiting.
+     */
+    function web_login_record_failure(mysqli $con, string $endpoint, int $window_seconds = 300): void {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        $stmt = $con->prepare("SELECT attempts, UNIX_TIMESTAMP(last_attempt) AS last_ts FROM api_rate_limits WHERE ip_address = ? AND endpoint = ? LIMIT 1");
+        if (!$stmt) {
+            return;
+        }
+        $stmt->bind_param('ss', $ip, $endpoint);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if ($row) {
+            $elapsed = time() - (int)$row['last_ts'];
+            if ($elapsed > $window_seconds) {
+                $u = $con->prepare("UPDATE api_rate_limits SET attempts = 1, last_attempt = NOW() WHERE ip_address = ? AND endpoint = ?");
+            } else {
+                $u = $con->prepare("UPDATE api_rate_limits SET attempts = attempts + 1, last_attempt = NOW() WHERE ip_address = ? AND endpoint = ?");
+            }
+            if ($u) {
+                $u->bind_param('ss', $ip, $endpoint);
+                $u->execute();
+                $u->close();
+            }
+        } else {
+            $ins = $con->prepare("INSERT INTO api_rate_limits (ip_address, endpoint, attempts, last_attempt) VALUES (?, ?, 1, NOW())");
+            if ($ins) {
+                $ins->bind_param('ss', $ip, $endpoint);
+                $ins->execute();
+                $ins->close();
+            }
+        }
+    }
+}
+
+if (!function_exists('web_login_reset_rate_limit')) {
+    /**
+     * Clear failed login rate-limit counter after a successful authentication.
+     */
+    function web_login_reset_rate_limit(mysqli $con, string $endpoint): void {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+        $stmt = $con->prepare("DELETE FROM api_rate_limits WHERE ip_address = ? AND endpoint = ?");
+        if ($stmt) {
+            $stmt->bind_param('ss', $ip, $endpoint);
+            $stmt->execute();
+            $stmt->close();
+        }
+    }
+}
+ 

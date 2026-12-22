@@ -21,6 +21,28 @@ if ($actor['role'] === 'user' && (int)$ticket['user_id'] !== $actor['user_id']) 
 
 $tid = $ticket['ticket_id'];
 
+function api_enrich_message_row(array $row): array {
+    $msg = (string)($row['message'] ?? '');
+    $loc = null;
+    $att_type = null;
+    if (preg_match('/https:\/\/www\.google\.com\/maps\?q=([-0-9.]+)(?:%2C|,)([-0-9.]+)/i', $msg, $lm)) {
+        $loc = [
+            'latitude'  => (float)$lm[1],
+            'longitude' => (float)$lm[2],
+            'maps_url'  => 'https://www.google.com/maps?q=' . $lm[1] . ',' . $lm[2],
+        ];
+        $att_type = 'location';
+    } elseif (stripos($msg, 'chat-pdf-card') !== false) {
+        $att_type = 'pdf';
+    } elseif (stripos($msg, 'chat-img-upload') !== false) {
+        $att_type = 'image';
+    }
+    $row['attachment_type'] = $att_type;
+    $row['location'] = $loc;
+    $row['plain_message'] = trim(preg_replace('/\s+/', ' ', strip_tags(str_replace(['<br>', '<br/>', '<br />'], ' ', $msg))));
+    return $row;
+}
+
 if ($method === 'GET') {
     [$page, $limit, $offset] = api_pagination_params(50, 200);
     $after_sno = api_int('after_sno', 0);
@@ -46,6 +68,7 @@ if ($method === 'GET') {
         $stmt->execute();
         $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
+        $rows = array_map('api_enrich_message_row', $rows);
         api_ok($rows, 'New messages loaded.');
     }
 
@@ -75,6 +98,7 @@ if ($method === 'GET') {
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
+    $rows = array_map('api_enrich_message_row', $rows);
 
     api_ok($rows, 'Messages loaded.', 200, api_pagination_meta($page, $limit, $total));
 }
@@ -121,8 +145,23 @@ if (!empty($_FILES['pdf']['name'])) {
     }
 } elseif ($pdf_base64 !== '') {
     $saved_pdf = save_chat_pdf_document($pdf_base64, $pdf_name, $img_dir);
-    if ($saved_pdf) {
-        $message .= ($message !== '' ? "\n" : '') . format_chat_attachment_html($saved_pdf, 'pdf', $pdf_name, '../img/');
+    if ($saved_pdf && !empty($saved_pdf['filename'])) {
+        $message .= ($message !== '' ? "\n" : '') . format_chat_attachment_html($saved_pdf['filename'], 'pdf', $saved_pdf['original_name'], '../img/');
+    }
+}
+
+$loc_data = null;
+$loc_lat = api_param('latitude', api_param('location_lat', ''));
+$loc_lng = api_param('longitude', api_param('location_lng', ''));
+if ($loc_lat !== '' && $loc_lng !== '' && function_exists('format_chat_location_html')) {
+    $loc_html = format_chat_location_html($loc_lat, $loc_lng);
+    if ($loc_html !== '') {
+        $message .= ($message !== '' ? "\n" : '') . $loc_html;
+        $loc_data = [
+            'latitude'  => (float)$loc_lat,
+            'longitude' => (float)$loc_lng,
+            'maps_url'  => 'https://www.google.com/maps?q=' . number_format((float)$loc_lat, 6, '.', '') . ',' . number_format((float)$loc_lng, 6, '.', ''),
+        ];
     }
 }
 
@@ -159,6 +198,7 @@ $resp = [
     'arn'       => $arn,
     'ticket_id' => $tid,
     'message'   => $message,
+    'location'  => $loc_data,
     'date_time' => $dt,
 ];
 api_sync_record($con, $actor['role'], $actor['user_id'], 'tickets/messages', $resp);

@@ -99,8 +99,12 @@ if (isset($row['profile_image'])) {
 }
 
 $permissions = [];
+$effective_permissions = [];
+$perm_version = 1;
 if ($role === 'manager') {
     $permissions = api_load_manager_permissions($con, $uid, (int)($row['can_manage_teams'] ?? 0));
+    $effective_permissions = api_load_manager_effective_permissions($con, $uid, (int)($row['can_manage_teams'] ?? 0));
+    $perm_version = (int)($row['perm_version'] ?? 1);
 } elseif ($role === 'admin') {
     $permissions = [
         'can_diagnose'           => 1,
@@ -114,11 +118,13 @@ if ($role === 'manager') {
 }
 
 api_ok([
-    'token'       => $plain_token,
-    'token_type'  => 'Bearer',
-    'expires_in'  => 90 * 86400,
-    'role'        => $role,
-    'user_id'     => $uid,
-    'profile'     => $row,
-    'permissions' => $permissions,
+    'token'                 => $plain_token,
+    'token_type'            => 'Bearer',
+    'expires_in'            => 90 * 86400,
+    'role'                  => $role,
+    'user_id'               => $uid,
+    'profile'               => $row,
+    'permissions'           => $permissions,
+    'effective_permissions' => $effective_permissions,
+    'perm_version'          => $perm_version,
 ], 'Login successful.');

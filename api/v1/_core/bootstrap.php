@@ -17,6 +17,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/../../../config.php';
+require_once __DIR__ . '/../../../includes/core_schema_helper.php';
+require_once __DIR__ . '/../../../includes/activity_helper.php';
+require_once __DIR__ . '/../../../includes/whatsapp_helper.php';
+if (isset($con) && $con instanceof mysqli) {
+    core_ensure_schema($con);
+}
 require_once __DIR__ . '/response.php';
 require_once __DIR__ . '/validator.php';
 require_once __DIR__ . '/rate_limit.php';
